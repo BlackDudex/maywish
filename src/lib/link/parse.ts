@@ -186,6 +186,17 @@ const decode = (s: string) =>
     return code > 31 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
   });
 
+/** Mağazanın sayfada bildirdiği asıl adres; ürün anahtarında kullanılır. */
+export function parseCanonical(html: string, pageUrl: string): string | null {
+  const href = parse(html).querySelector('link[rel="canonical"]')?.getAttribute("href");
+  try {
+    const url = href ? new URL(decode(href), pageUrl) : null;
+    return url && /^https?:$/.test(url.protocol) && url.href.length <= 2048 ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Mağaza sayfasındaki yapılandırılmış veriyi (schema.org, Open Graph) okur. */
 export function parseProduct(html: string, pageUrl: string): ProductInfo {
   const page = new URL(pageUrl);

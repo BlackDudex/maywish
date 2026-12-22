@@ -2,7 +2,8 @@ import "server-only";
 import { supabaseAdmin } from "../supabase/server";
 import { checkUrl, fetchPage, LinkError } from "./fetch";
 import type { Capture } from "../bookmarklet";
-import { parsePriceText, parseProduct } from "./parse";
+import { dropTracking } from "./key";
+import { parseCanonical, parsePriceText, parseProduct } from "./parse";
 
 export type Preview = {
   id: string;
@@ -13,25 +14,36 @@ export type Preview = {
   price: number | null;
   currency: string | null;
   fetched_at: string;
+  canonical: string | null;
   source: "server" | "browser";
   /** Okunamadıysa: mağaza isteği geri mi çevirdi. Yalnızca yeni okumada bulunur. */
   refused?: boolean;
 };
-const COLUMNS = "id, url, status, name, image_url, price, currency, fetched_at, source";
+const COLUMNS = "id, url, status, name, image_url, price, currency, fetched_at, canonical, source";
 const HOURLY_LIMIT = 40;
 const CACHE_MS = 60 * 60 * 1000;
 
 // Amazon fiyatı yalnızca kendi API'sinden göstermeye izin veriyor; sayfasını okumuyoruz.
 const UNSUPPORTED = /(^|\.)(amazon\.[a-z.]{2,6}|amzn\.[a-z]{2,3}|a\.co)$/;
 
-const allowPrivate = process.env.NODE_ENV !== "production" && process.env.LINK_PREVIEW_ALLOW_PRIVATE === "1";
+export const allowPrivate = process.env.NODE_ENV !== "production" && process.env.LINK_PREVIEW_ALLOW_PRIVATE === "1";
 
 export const shopName = (url: string) => new URL(url).hostname.replace(/^www\./, "");
 
-function cleanUrl(raw: string): string {
+export function cleanUrl(raw: string): string {
   const url = checkUrl(/^[a-z][a-z\d+.-]*:/i.test(raw.trim()) ? raw : `https://${raw.trim()}`, allowPrivate);
-  for (const key of [...url.searchParams.keys()]) if (/^(utm_\w+|fbclid|gclid|msclkid|igshid)$/i.test(key)) url.searchParams.delete(key);
-  return url.href;
+  return dropTracking(url).href;
+}
+
+/** Üyenin saatlik okuma hakkı doldu mu. */
+export async function overLimit(userId: string): Promise<boolean> {
+  const { count, error } = await supabaseAdmin()
+    .from("link_previews")
+    .select("id", { count: "exact", head: true })
+    .eq("requested_by", userId)
+    .gte("created_at", new Date(Date.now() - 3600_000).toISOString());
+  if (error) throw error;
+  return (count ?? 0) >= HOURLY_LIMIT;
 }
 
 /** userId, çağıran işlemde doğrulanmış olmalı. fresh: önbelleği atlar. */
@@ -42,14 +54,8 @@ export async function createPreview(userId: string, raw: string, fresh = false):
   } catch {
     return "invalid";
   }
+  if (await overLimit(userId)) return "limit";
   const db = supabaseAdmin();
-  const { count, error: countError } = await db
-    .from("link_previews")
-    .select("id", { count: "exact", head: true })
-    .eq("requested_by", userId)
-    .gte("created_at", new Date(Date.now() - 3600_000).toISOString());
-  if (countError) throw countError;
-  if ((count ?? 0) >= HOURLY_LIMIT) return "limit";
 
   let refused = false;
   let row: Omit<Preview, "id">;
@@ -67,10 +73,10 @@ export async function createPreview(userId: string, raw: string, fresh = false):
         .limit(1)
         .maybeSingle<Preview>();
   if (hit) {
-    const { status, name, image_url, price, currency, fetched_at } = hit;
-    row = { url, status, name, image_url, price, currency, fetched_at, source: "server" };
+    const { status, name, image_url, price, currency, fetched_at, canonical } = hit;
+    row = { url, status, name, image_url, price, currency, fetched_at, canonical, source: "server" };
   } else {
-    const empty = { url, name: null, image_url: null, price: null, currency: null, fetched_at: new Date().toISOString(), source: "server" as const };
+    const empty = { url, name: null, image_url: null, price: null, currency: null, canonical: null, fetched_at: new Date().toISOString(), source: "server" as const };
     if (UNSUPPORTED.test(new URL(url).hostname)) row = { ...empty, status: "unsupported" };
     else
       try {
@@ -78,7 +84,7 @@ export async function createPreview(userId: string, raw: string, fresh = false):
         if (UNSUPPORTED.test(new URL(page.url).hostname)) row = { ...empty, status: "unsupported" };
         else {
           const p = parseProduct(page.html, page.url);
-          row = { ...empty, status: p.price ? "ok" : "partial", name: p.name, image_url: p.imageUrl, price: p.price, currency: p.currency };
+          row = { ...empty, status: p.price ? "ok" : "partial", name: p.name, image_url: p.imageUrl, price: p.price, currency: p.currency, canonical: parseCanonical(page.html, page.url) };
         }
       } catch (e) {
         const { name, message, code } = e as Error & { code?: string };

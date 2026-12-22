@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { LOOK } from "../src/lib/look.ts";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
@@ -76,6 +77,62 @@ test("gizli fiyat ve gizli profil ziyaretçiye gönderilmez", async () => {
   assert.deepEqual(await see(), []);
   assert.deepEqual((await b.db.from("profiles").select("id").eq("id", a.id)).data, []);
   assert.equal((await a.db.from("profiles").select("id").eq("id", a.id)).data!.length, 1);
+});
+
+test("liste: başkasınınki değiştirilemez, gizli olan ve içindeki ürün görünmez", async () => {
+  await set(a.db, a.id, { is_public: true, show_prices: true });
+  const made = await a.db.from("lists").insert({ name: "Oda", is_public: false }).select("id").single();
+  assert.ifError(made.error);
+  const list = made.data!.id;
+  denied(await b.db.from("lists").insert({ name: "x", user_id: a.id }));
+  denied(await anon.from("lists").insert({ name: "x" }));
+  assert.deepEqual((await b.db.from("lists").update({ name: "x" }).eq("id", list).select("id")).data, []);
+  assert.deepEqual((await b.db.from("lists").delete().eq("id", list).select("id")).data, []);
+  // Kendi ürünü başkasının listesine konamaz.
+  const { data: other } = await admin.from("items").insert({ user_id: b.id, url: "https://a.com/2", shop: "a.com", name: "Vazo" }).select("id").single();
+  assert.equal((await b.db.from("items").update({ list_id: list }).eq("id", other!.id)).error?.code, "23503");
+
+  const see = async () => (await anon.rpc("public_items", { profile_username: a.username })).data.length;
+  const lists = async () => (await anon.from("lists").select("id").eq("user_id", a.id)).data!.length;
+  assert.equal(await see(), 1);
+  assert.ifError((await a.db.from("items").update({ list_id: list }).eq("id", item)).error);
+  assert.deepEqual([await see(), await lists()], [0, 0]);
+  await a.db.from("lists").update({ is_public: true }).eq("id", list);
+  assert.deepEqual([await see(), await lists()], [1, 1]);
+  await set(a.db, a.id, { is_public: false });
+  assert.equal(await lists(), 0);
+  await set(a.db, a.id, { is_public: true });
+  // Liste silinince ürün kalır.
+  assert.ifError((await a.db.from("lists").delete().eq("id", list)).error);
+  assert.equal((await a.db.from("items").select("list_id").eq("id", item).single()).data!.list_id, null);
+  const many = Array.from({ length: 31 }, (_, i) => ({ name: `L${i}` }));
+  assert.equal((await b.db.from("lists").insert(many)).error?.code, "23514");
+});
+
+test("ürün sayfası yalnızca herkese açık bir listedeyse görünür", async () => {
+  const { data: product, error } = await admin.from("products")
+    .insert({ key: `a.com/${tag}`, url: "https://a.com/1", shop: "a.com", name: "Lamba", price: 100, currency: "TRY" }).select("id").single();
+  assert.ifError(error);
+  const id = product!.id;
+  await admin.from("items").update({ product_id: id }).eq("id", item);
+  const open = async (db: SupabaseClient) => (await db.rpc("product_page", { product: id })).data.length;
+  const people = async () => (await anon.rpc("product_people", { product: id })).data.map((p: { username: string }) => p.username);
+  assert.deepEqual(await people(), [a.username]);
+  assert.equal(await open(anon), 1);
+  await set(a.db, a.id, { is_public: false });
+  assert.deepEqual([await people(), await open(anon), await open(b.db), await open(a.db)], [[], 0, 0, 1]);
+  await set(a.db, a.id, { is_public: true });
+  denied(await a.db.from("products").select("id"));
+  denied(await a.db.from("products").update({ price: 1 }).eq("id", id));
+  denied(await a.db.from("items").update({ product_id: id }).eq("id", item));
+  await admin.from("products").delete().eq("id", id);
+});
+
+test("görünüm yalnızca tanımlı seçenekleri kabul eder", async () => {
+  assert.ifError((await set(a.db, a.id, { look_bg: "night", look_accent: "blue", look_font: "mono", look_effect: "wave" })).error);
+  assert.equal((await set(a.db, a.id, { look_bg: "url(x)" })).error?.code, "23514");
+  for (const [column, values] of Object.entries(LOOK))
+    for (const value of values) assert.ifError((await set(a.db, a.id, { [column]: value })).error);
 });
 
 test("fotoğraf yalnızca kendi klasörüne yüklenir", async () => {

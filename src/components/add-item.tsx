@@ -4,10 +4,11 @@ import { useId, useState, useTransition, type FormEvent } from "react";
 import { previewLink } from "@/app/[username]/actions";
 import type { Key } from "@/i18n";
 import { useI18n } from "@/i18n/client";
+import type { List } from "@/lib/items";
 import type { Preview } from "@/lib/link/preview";
 import { ItemForm } from "./item-form";
 
-export function AddItem() {
+export function AddItem({ lists, listId }: { lists: List[]; listId: string | null }) {
   const { t } = useI18n();
   const id = useId();
   const [url, setUrl] = useState("");
@@ -25,7 +26,7 @@ export function AddItem() {
   };
   return (
     <section className="add" aria-label={t("add_title")}>
-      {preview ? <ItemForm preview={preview} onDone={reset} onCancel={reset} /> : (
+      {preview ? <ItemForm lists={lists} listId={listId} preview={preview} onDone={reset} onCancel={reset} /> : (
         <form className="line" onSubmit={look}>
           <div className="field">
             <label htmlFor={id}>{t("add_label")}</label>
@@ -34,7 +35,7 @@ export function AddItem() {
           <button className="btn main" disabled={pending}>{t(pending ? "add_fetching" : "add_fetch")}</button>
         </form>
       )}
-      {!preview && <p className="muted small">{t("btn_hint")} <Link href="/items/add">{t("preview_use_button")}</Link></p>}
+      {!preview && <p className="muted small">{t("btn_hint")} <Link href="/items/add">{t("preview_use_button")}</Link>. <Link href="/items/import">{t("imp_link")}</Link></p>}
       {error && <p className="error" role="alert">{t(error)}</p>}
     </section>
   );

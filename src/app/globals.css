@@ -56,9 +56,9 @@ main:has(> .frame) { align-content: stretch; }
 
 .field { display: grid; gap: 6px; }
 .field label { font-weight: 550; font-size: 15px; }
-.field input, .field textarea { width: 100%; min-height: 48px; padding: 10px 13px; border: 1px solid var(--field); border-radius: 14px; background: var(--bg); font-size: 16px; }
+.field input, .field textarea, select { width: 100%; min-height: 48px; padding: 10px 13px; border: 1px solid var(--field); border-radius: 14px; background: var(--bg); font-size: 16px; }
 .field input::placeholder { color: var(--muted); }
-.field input:focus, .field textarea:focus { outline: 2px solid var(--focus); outline-offset: -1px; }
+.field input:focus, .field textarea:focus, select:focus { outline: 2px solid var(--focus); outline-offset: -1px; }
 .field textarea { min-height: 96px; resize: vertical; }
 .field [aria-invalid="true"] { border-color: var(--bad); }
 .error { color: var(--bad); font-size: 14px; }
@@ -179,6 +179,38 @@ div.pic { display: grid; place-content: center; padding: 12px; color: #4b4d49; f
 .empty { display: grid; justify-items: center; gap: 24px; padding: 48px 24px; background: var(--studio); border-radius: 14px; color: #3f413d; text-align: center; isolation: isolate; }
 .empty img { width: min(260px, 70%); height: auto; mix-blend-mode: multiply; }
 
+/* Listeler */
+.lists { display: grid; gap: 4px; }
+.lists h2 { font-size: 15px; font-weight: 400; color: var(--muted); }
+.lists ul { display: grid; }
+.lists li a { display: flex; align-items: center; gap: 7px; min-height: 40px; text-decoration: none; }
+.lists li a:hover { text-decoration: underline; }
+.lists li a[aria-current] { font-weight: 600; }
+.lists li a > span:last-child { margin-left: auto; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.lists .icon { width: 15px; height: 15px; }
+.lists .link { justify-self: start; }
+.list-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.list-head h2 { font-size: 24px; letter-spacing: -0.02em; }
+.list-form { width: 100%; }
+.item select { width: 100%; min-height: 40px; margin-top: 6px; padding: 4px 10px; font-size: 14px; }
+.item .who-else { font-size: 14px; }
+
+/* Ürün sayfası */
+.product { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; align-items: start; }
+.product > .stack { gap: 20px; }
+.product .price { font-size: 26px; letter-spacing: -0.02em; }
+.people { display: grid; }
+.people a { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); text-decoration: none; }
+.people a > span:last-child { margin-left: auto; }
+.people .avatar { width: 36px; height: 36px; font-size: 16px; }
+
+/* Toplu ekleme */
+.games { max-height: 460px; overflow-y: auto; border-block: 1px solid var(--line); }
+.games .pic { width: 92px; aspect-ratio: 460 / 215; padding: 0; object-fit: cover; border-radius: 6px; flex: none; mix-blend-mode: normal; }
+.games .check { padding-block: 6px; }
+progress { width: 100%; height: 8px; accent-color: var(--green); }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 .drag { padding: 32px 0; border-block: 1px solid var(--line); }
 .drag .btn { cursor: grab; }
 .steps { padding-left: 22px; display: grid; gap: 12px; }
@@ -217,7 +249,9 @@ div.pic { display: grid; place-content: center; padding: 12px; color: #4b4d49; f
   .profile aside { position: static; }
   .who { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
   .who .avatar { width: 84px; height: 84px; font-size: 34px; }
-  .who > .btn { grid-column: 1 / -1; width: 100%; }
+  .who > .row { grid-column: 1 / -1; }
+  .who > .row .btn { flex: 1; }
+  .product { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
 @media (max-width: 600px) {
   main { padding-block: 96px 64px; }
