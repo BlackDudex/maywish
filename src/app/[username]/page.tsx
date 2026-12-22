@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
@@ -12,6 +13,7 @@ import { getI18n } from "@/i18n/server";
 import { avatarUrl, getSession, PROFILE_COLUMNS, type Profile } from "@/lib/auth";
 import { ownItems, publicItems, totals, type Item } from "@/lib/items";
 import { supabaseServer } from "@/lib/supabase/server";
+import armchair from "@/photos/armchair.webp";
 
 /** Gizli profili veritabanı kuralı yalnızca sahibine gösterir. */
 const getProfile = cache(async (raw: string) => {
@@ -70,11 +72,11 @@ export default async function ProfilePage({ params, searchParams }: PageProps<"/
           {mine && <Link className="btn" href="/settings">{t("edit_profile")}</Link>}
         </section>
         {mine && !profile.is_public && <p className="note"><LockIcon />{t("private_badge")}</p>}
-        <dl className="stats">
+        {items.length > 0 && <dl className="stats">
           {prices && <div><dt>{t("total")}</dt><dd>{sum(items)}</dd></div>}
           {prices && <div><dt>{t("achieved")}</dt><dd>{sum(got)}</dd></div>}
           <div><dt>{t("goals")}</dt><dd>{got.length} / {items.length}</dd></div>
-        </dl>
+        </dl>}
         {mine && (!profile.show_prices || missing > 0) && (
           <p className="muted small">
             {!profile.show_prices && t("prices_hidden_note")} {missing > 0 && t("missing_prices", { n: missing })}
@@ -97,9 +99,9 @@ export default async function ProfilePage({ params, searchParams }: PageProps<"/
             {visible.map((i) => (
               <li key={i.id} className={mine ? "item own" : "item"}>
                 <div className="shot">
-                    <ProductImage src={i.image_url} shop={i.shop} />
-                    {mine && <ItemActions id={i.id} got={i.status === "got"} />}
-                  </div>
+                  <ProductImage src={i.image_url} shop={i.shop} />
+                  {mine && <ItemActions id={i.id} got={i.status === "got"} />}
+                </div>
                 <h3><a href={i.url} target="_blank" rel="noopener noreferrer nofollow ugc">{i.name}</a></h3>
                 <p className="muted small">{i.shop}</p>
                 {prices && (i.price !== null && i.currency ? (
@@ -110,7 +112,12 @@ export default async function ProfilePage({ params, searchParams }: PageProps<"/
               </li>
             ))}
           </ul>
-        ) : <p className="empty">{t(items.length ? "empty_filter" : mine ? "empty_own" : "empty_visitor")}</p>}
+        ) : items.length ? <p className="muted">{t("empty_filter")}</p> : (
+          <div className="empty">
+            <Image src={armchair} alt="" sizes="260px" />
+            <p>{t(mine ? "empty_own" : "empty_visitor")}</p>
+          </div>
+        )}
       </div>
     </div>
   );

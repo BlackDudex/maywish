@@ -122,7 +122,6 @@ main:has(> .frame) { align-content: stretch; }
 .auth { display: grid; gap: 22px; }
 .auth form { display: grid; gap: 18px; }
 .auth .btn { width: 100%; }
-.auth.lone { width: min(400px, 100%); margin: 48px auto; }
 .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 14px; }
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 
@@ -174,7 +173,11 @@ div.pic { display: grid; place-content: center; padding: 12px; color: #4b4d49; f
 .item .got .icon { width: 16px; height: 16px; margin-top: 3px; }
 .item .acts { display: flex; gap: 6px; }
 .item .acts .btn:first-child { margin-right: auto; }
-.empty { padding: 64px 24px; background: var(--studio); border-radius: 14px; color: #3f413d; text-align: center; }
+/* Silme onayı tek başına durur; zemin iki temada da açık olduğundan kırmızı sabittir. */
+.item .acts:has(.danger) .btn:not(.danger) { display: none; }
+.item .acts .btn.danger { margin-left: auto; color: #a3142b; }
+.empty { display: grid; justify-items: center; gap: 24px; padding: 48px 24px; background: var(--studio); border-radius: 14px; color: #3f413d; text-align: center; isolation: isolate; }
+.empty img { width: min(260px, 70%); height: auto; mix-blend-mode: multiply; }
 
 .drag { padding: 32px 0; border-block: 1px solid var(--line); }
 .drag .btn { cursor: grab; }
@@ -207,9 +210,9 @@ div.pic { display: grid; place-content: center; padding: 12px; color: #4b4d49; f
   .how { grid-template-columns: minmax(0, 1fr); }
   .how img { min-height: 0; aspect-ratio: 5 / 4; }
   .how > div { gap: 30px; padding: 40px 20px 48px; }
-  .frame { grid-template-columns: minmax(0, 1fr); }
-  .frame > img { display: none; }
-  .side { padding-block: 100px 56px; }
+  .frame { grid-template: auto 1fr / minmax(0, 1fr); }
+  .frame > img { order: -1; height: clamp(170px, 26vh, 300px); min-height: 0; object-position: 40% 62%; }
+  .side { margin-block: 0; padding-block: 36px 56px; }
   .profile { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .profile aside { position: static; }
   .who { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
