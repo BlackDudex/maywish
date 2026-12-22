@@ -238,6 +238,11 @@ test("korumalı sayfalar, dil ve kullanıcı adı seçme", async ({ page }) => {
 });
 
 test("sunucuyu reddeden mağazadan tarayıcı düğmesiyle ekleme", async ({ page, context }, info) => {
+  await member(page);
+  await page.getByRole("link", { name: "tarayıcı düğmesiyle ekle" }).click();
+  await expect(page).toHaveURL("/items/add");
+  await page.getByRole("button", { name: "Çıkış yap" }).click();
+  await expect(page.getByRole("link", { name: "Giriş yap" })).toBeVisible();
   await page.goto("/items/add");
   const button = page.getByText("Maywish'e ekle", { exact: true });
   await expect(button).toHaveAttribute("href", /^javascript:/);

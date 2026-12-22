@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { previewLink } from "@/app/[username]/actions";
 import type { Key } from "@/i18n";
@@ -33,6 +34,7 @@ export function AddItem() {
           <button className="btn main" disabled={pending}>{t(pending ? "add_fetching" : "add_fetch")}</button>
         </form>
       )}
+      {!preview && <p className="muted small">{t("btn_hint")} <Link href="/items/add">{t("preview_use_button")}</Link></p>}
       {error && <p className="error" role="alert">{t(error)}</p>}
     </section>
   );

@@ -47,8 +47,8 @@ export function ItemForm({ preview, onDone, onCancel }: { preview: Preview; onDo
       </div>
       {note && (
         <p className="note">
-          {t(note)}{" "}
-          {preview.source === "server" && preview.status !== "unsupported" && <Link href="/items/add">{t("preview_use_button")}</Link>}
+          {t(note)}
+          {preview.source === "server" && preview.status !== "unsupported" && <> {t("btn_hint")} <Link href="/items/add">{t("preview_use_button")}</Link></>}
         </p>
       )}
       <div className="row">
