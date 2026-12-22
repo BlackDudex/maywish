@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
@@ -17,6 +18,7 @@ import { getSession, PROFILE_COLUMNS, type Profile } from "@/lib/auth";
 import { lookFonts } from "@/lib/fonts";
 import { listsOf, ownItems, publicItems, totals, type Item } from "@/lib/items";
 import { supabaseServer } from "@/lib/supabase/server";
+import armchair from "@/photos/armchair.webp";
 
 /** Gizli profili veritabanı kuralı yalnızca sahibine gösterir. */
 const getProfile = cache(async (raw: string) => {
@@ -88,11 +90,11 @@ export default async function ProfilePage({ params, searchParams }: PageProps<"/
           </div>
         </section>
         {mine && !profile.is_public && <p className="note"><LockIcon />{t("private_badge")}</p>}
-        <dl className="stats">
+        {everything.length > 0 && <dl className="stats">
           {prices && <div><dt>{t("total")}</dt><dd>{sum(everything)}</dd></div>}
           {prices && <div><dt>{t("achieved")}</dt><dd>{sum(gotAll)}</dd></div>}
           <div><dt>{t("goals")}</dt><dd>{gotAll.length} / {everything.length}</dd></div>
-        </dl>
+        </dl>}
         {mine && (!profile.show_prices || missing > 0) && (
           <p className="muted small">
             {!profile.show_prices && t("prices_hidden_note")} {missing > 0 && t("missing_prices", { n: missing })}
@@ -156,7 +158,12 @@ export default async function ProfilePage({ params, searchParams }: PageProps<"/
               </li>
             ))}
           </ul>
-        ) : <p className="empty">{t(items.length ? "empty_filter" : current ? "empty_list" : mine ? "empty_own" : "empty_visitor")}</p>}
+        ) : items.length ? <p className="muted">{t("empty_filter")}</p> : (
+          <div className="empty">
+            <Image src={armchair} alt="" sizes="260px" />
+            <p>{t(current ? "empty_list" : mine ? "empty_own" : "empty_visitor")}</p>
+          </div>
+        )}
         {[...links.values()].some((l) => l.ad) && <p className="muted small">{t("ad_note")}</p>}
       </div>
     </div>
