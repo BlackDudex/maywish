@@ -10,6 +10,7 @@ import { getSession } from "@/lib/auth";
 import { siteUrl } from "@/lib/env";
 import { logOut, setLang } from "./auth/actions";
 import "./globals.css";
+import "./look.css";
 
 const grotesk = Hanken_Grotesk({ subsets: ["latin", "latin-ext"], variable: "--font" });
 

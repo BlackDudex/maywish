@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireMember } from "@/lib/auth";
 import { fieldErrors, text, type FormState } from "@/lib/form";
+import { LOOK } from "@/lib/look";
 import { supabaseAdmin, supabaseServer } from "@/lib/supabase/server";
 import { bio, displayName, username } from "@/lib/validation";
 
@@ -24,6 +25,20 @@ export async function savePrivacy(_: FormState, form: FormData): Promise<FormSta
     .from("profiles")
     .update({ is_public: form.has("is_public"), show_prices: form.has("show_prices") })
     .eq("id", member.id);
+  if (error) return { message: "err_generic" };
+  refresh();
+  return { ok: true, message: "msg_saved" };
+}
+
+const look = z.object({
+  look_bg: z.enum(LOOK.look_bg), look_accent: z.enum(LOOK.look_accent), look_font: z.enum(LOOK.look_font), look_effect: z.enum(LOOK.look_effect),
+});
+
+export async function saveLook(_: FormState, form: FormData): Promise<FormState> {
+  const member = await requireMember("/settings");
+  const parsed = look.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { message: "err_generic" };
+  const { error } = await (await supabaseServer()).from("profiles").update(parsed.data).eq("id", member.id);
   if (error) return { message: "err_generic" };
   refresh();
   return { ok: true, message: "msg_saved" };

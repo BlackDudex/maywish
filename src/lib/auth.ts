@@ -1,6 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import type { Look } from "./look";
 import { supabaseServer } from "./supabase/server";
 
 export type Profile = {
@@ -12,10 +13,10 @@ export type Profile = {
   is_public: boolean;
   show_prices: boolean;
   created_at: string;
-};
+} & Look;
 export type Member = { id: string; email: string; hasPassword: boolean; profile: Profile & { username: string } };
 
-export const PROFILE_COLUMNS = "id, username, display_name, bio, avatar_path, is_public, show_prices, created_at";
+export const PROFILE_COLUMNS = "id, username, display_name, bio, avatar_path, is_public, show_prices, created_at, look_bg, look_accent, look_font, look_effect";
 
 /** Oturumu Supabase'e sorarak doğrular. Aynı istekte bir kez çalışır. */
 export const getSession = cache(async () => {

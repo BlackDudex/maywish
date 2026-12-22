@@ -2,7 +2,8 @@ import "server-only";
 import { supabaseAdmin } from "../supabase/server";
 import { checkUrl, fetchPage, LinkError } from "./fetch";
 import type { Capture } from "../bookmarklet";
-import { isChallenge, nameFromUrl, parsePriceText, parseProduct } from "./parse";
+import { dropTracking } from "./key";
+import { isChallenge, nameFromUrl, parseCanonical, parsePriceText, parseProduct } from "./parse";
 import { readSteam } from "./steam";
 
 export type Preview = {
@@ -14,21 +15,21 @@ export type Preview = {
   price: number | null;
   currency: string | null;
   fetched_at: string;
+  canonical: string | null;
   source: "server" | "browser";
   /** Okunamadıysa: mağaza isteği geri mi çevirdi. Yalnızca yeni okumada bulunur. */
   refused?: boolean;
 };
-const COLUMNS = "id, url, status, name, image_url, price, currency, fetched_at, source";
+const COLUMNS = "id, url, status, name, image_url, price, currency, fetched_at, canonical, source";
 const HOURLY_LIMIT = 40;
 const CACHE_MS = 60 * 60 * 1000;
 /** Mağaza o an yanıt vermezse, sunucunun bu süre içinde okuduğu son fiyat tarihiyle birlikte kullanılır. */
 const FALLBACK_MS = 7 * 24 * 60 * 60 * 1000;
-const TRACKING = /^(utm_\w+|fbclid|gclid|gbraid|wbraid|dclid|gad_\w+|srsltid|msclkid|yclid|ttclid|igshid|igsh|mc_cid|mc_eid|_gl|adjust_\w+)$/i;
 
 // Amazon fiyatı yalnızca kendi API'sinden göstermeye izin veriyor; sayfasını okumuyoruz.
 const UNSUPPORTED = /(^|\.)(amazon\.[a-z.]{2,6}|amzn\.[a-z]{2,3}|a\.co)$/;
 
-const allowPrivate = process.env.NODE_ENV !== "production" && process.env.LINK_PREVIEW_ALLOW_PRIVATE === "1";
+export const allowPrivate = process.env.NODE_ENV !== "production" && process.env.LINK_PREVIEW_ALLOW_PRIVATE === "1";
 
 export const shopName = (url: string) => new URL(url).hostname.replace(/^www\./, "");
 
@@ -37,8 +38,18 @@ export function cleanUrl(raw: string): string {
   const text = raw.trim();
   const shared = /https?:\/\/[^\s<>"]+/i.exec(text)?.[0];
   const url = checkUrl(shared ?? (/^[a-z][a-z\d+.-]*:/i.test(text) ? text : `https://${text}`), allowPrivate);
-  for (const key of [...url.searchParams.keys()]) if (TRACKING.test(key)) url.searchParams.delete(key);
-  return url.href;
+  return dropTracking(url).href;
+}
+
+/** Üyenin saatlik okuma hakkı doldu mu. */
+export async function overLimit(userId: string): Promise<boolean> {
+  const { count, error } = await supabaseAdmin()
+    .from("link_previews")
+    .select("id", { count: "exact", head: true })
+    .eq("requested_by", userId)
+    .gte("created_at", new Date(Date.now() - 3600_000).toISOString());
+  if (error) throw error;
+  return (count ?? 0) >= HOURLY_LIMIT;
 }
 
 type Row = Omit<Preview, "id" | "refused">;
@@ -56,12 +67,12 @@ async function lastRead(url: string, maxAge: number, statuses: Preview["status"]
     .limit(1)
     .maybeSingle<Preview>();
   if (!data) return null;
-  const { status, name, image_url, price, currency, fetched_at } = data;
-  return { url, status, name, image_url, price, currency, fetched_at, source: "server" };
+  const { status, name, image_url, price, currency, fetched_at, canonical } = data;
+  return { url, status, name, image_url, price, currency, fetched_at, canonical, source: "server" };
 }
 
 async function readShop(url: string): Promise<{ row: Row; refused: boolean }> {
-  const empty = { url, name: nameFromUrl(url), image_url: null, price: null, currency: null, fetched_at: new Date().toISOString(), source: "server" as const };
+  const empty = { url, name: nameFromUrl(url), image_url: null, price: null, currency: null, canonical: null, fetched_at: new Date().toISOString(), source: "server" as const };
   if (UNSUPPORTED.test(new URL(url).hostname)) return { row: { ...empty, status: "unsupported" }, refused: false };
   try {
     const steam = await readSteam(url);
@@ -75,7 +86,7 @@ async function readShop(url: string): Promise<{ row: Row; refused: boolean }> {
     if (isChallenge(page.html, page.url)) throw new LinkError("challenge page", 403);
     const p = parseProduct(page.html, page.url);
     return {
-      row: { ...empty, url: moved && p.price ? final : url, status: p.price ? "ok" : "partial", name: p.name ?? empty.name, image_url: p.imageUrl, price: p.price, currency: p.currency },
+      row: { ...empty, url: moved && p.price ? final : url, status: p.price ? "ok" : "partial", name: p.name ?? empty.name, image_url: p.imageUrl, price: p.price, currency: p.currency, canonical: parseCanonical(page.html, page.url) },
       refused: false,
     };
   } catch (e) {
@@ -93,14 +104,8 @@ export async function createPreview(userId: string, raw: string, fresh = false):
   } catch {
     return "invalid";
   }
+  if (await overLimit(userId)) return "limit";
   const db = supabaseAdmin();
-  const { count, error: countError } = await db
-    .from("link_previews")
-    .select("id", { count: "exact", head: true })
-    .eq("requested_by", userId)
-    .gte("created_at", new Date(Date.now() - 3600_000).toISOString());
-  if (countError) throw countError;
-  if ((count ?? 0) >= HOURLY_LIMIT) return "limit";
 
   let refused = false;
   let row = fresh ? null : await lastRead(url, CACHE_MS, ["ok", "partial"]);

@@ -1,4 +1,4 @@
-import { fetchPage } from "./fetch.ts";
+import { fetchData } from "./fetch.ts";
 import type { ProductInfo } from "./parse.ts";
 
 type Details = { success?: boolean; data?: { name?: string; header_image?: string; price_overview?: { currency?: string; final?: number } } };
@@ -23,8 +23,8 @@ export async function readSteam(url: string): Promise<{ name: string | null; ima
   const app = hostname === "store.steampowered.com" ? /^\/app\/(\d+)/.exec(pathname)?.[1] : undefined;
   if (!app) return null;
   try {
-    const { html } = await fetchPage(`https://store.steampowered.com/api/appdetails?appids=${app}&filters=basic,price_overview`, { json: true });
-    const p = parseSteam(html, app);
+    const json = await fetchData(`https://store.steampowered.com/api/appdetails?appids=${app}&filters=basic,price_overview`);
+    const p = parseSteam(json, app);
     return p && { name: p.name, image_url: p.imageUrl, price: p.price, currency: p.currency };
   } catch {
     return null;

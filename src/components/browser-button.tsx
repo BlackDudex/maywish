@@ -6,13 +6,14 @@ import { previewCapture } from "@/app/[username]/actions";
 import type { Key } from "@/i18n";
 import { useI18n } from "@/i18n/client";
 import { bookmarklet, readCapture } from "@/lib/bookmarklet";
+import type { List } from "@/lib/items";
 import type { Preview } from "@/lib/link/preview";
 import { ItemForm } from "./item-form";
 
 const KEPT = "maywish-capture";
 
 /** Düğmeyle gelen ürünü gösterir; ürün gelmediyse düğmenin nasıl kurulacağını anlatır. */
-export function BrowserButton({ username }: { username: string | null }) {
+export function BrowserButton({ username, lists }: { username: string | null; lists: List[] }) {
   const { t } = useI18n();
   const router = useRouter();
   const button = useRef<HTMLAnchorElement>(null);
@@ -45,7 +46,7 @@ export function BrowserButton({ username }: { username: string | null }) {
   const leave = () => router.push(`/${username}`);
   if (state.step === "reading") return <p role="status">{t("btn_reading")}</p>;
   if (state.step === "login") return <div className="stack"><h1>{t("add_title")}</h1><p>{t("btn_login")}</p><div><Link className="btn main" href="/login?next=/items/add">{t("nav_login")}</Link></div></div>;
-  if (state.step === "form") return <div className="stack"><h1>{t("add_title")}</h1><section className="add"><ItemForm preview={state.preview} onDone={leave} onCancel={leave} /></section></div>;
+  if (state.step === "form") return <div className="stack"><h1>{t("add_title")}</h1><section className="add"><ItemForm lists={lists} preview={state.preview} onDone={leave} onCancel={leave} /></section></div>;
   return (
     <div className="stack" style={{ gap: 24 }}>
       {state.step === "error" && <p className="note bad" role="alert">{t(state.error)}</p>}
