@@ -11,3 +11,4 @@
 - `supabaseAdmin()` kuralları aşar; yalnızca `requireMember()` sonrasında kullan.
 - Ayrılmış kullanıcı adları hem `src/lib/validation.ts` hem migration içinde; yeni bir üst düzey sayfa eklersen ikisine de ekle.
 - Depo herkese açık: anahtar ve kişisel veri koyma.
+- Örnek ürün fotoğrafları `src/photos` içinde ve CC BY 4.0 lisanslı; sayfa altındaki fotoğraf kaynağı satırını kaldırma. Ürün için çizim veya ikon kullanma.

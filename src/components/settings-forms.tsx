@@ -30,11 +30,11 @@ export function PrivacyForm({ profile }: P) {
   const [prices, setPrices] = useState(profile.show_prices);
   return (
     <form action={action}>
-      <label className="check">
+      <label className="check wide">
         <input type="checkbox" name="is_public" checked={open} onChange={(e) => setOpen(e.target.checked)} />
         <span>{t("is_public")}<span className="muted small">{t("is_public_hint")}</span></span>
       </label>
-      <label className="check">
+      <label className="check wide">
         <input type="checkbox" name="show_prices" checked={prices} onChange={(e) => setPrices(e.target.checked)} />
         <span>{t("show_prices")}<span className="muted small">{t("show_prices_hint")}</span></span>
       </label>

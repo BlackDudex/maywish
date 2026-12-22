@@ -10,7 +10,7 @@ export default async function Page() {
   const { t } = await getI18n();
   return (
     <div className="settings">
-      <div><h1>{t("settings_title")}</h1><p className="muted">{member.email}</p></div>
+      <div className="lead"><h1>{t("settings_title")}</h1><p className="muted">{member.email}</p></div>
       <section><h2>{t("s_photo")}</h2><AvatarForm profile={member.profile} /></section>
       <section><h2>{t("s_profile")}</h2><ProfileForm profile={member.profile} /></section>
       <section><h2>{t("s_privacy")}</h2><PrivacyForm profile={member.profile} /></section>

@@ -187,7 +187,7 @@ test("ayarlar, gizlilik, fotoğraf ve hesap silme", async ({ page, browser }, in
   await expect(page.getByLabel("Hakkında")).toHaveValue("Ev, kitap ve kahve.");
 
   await page.locator("input[type=file]").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: await page.locator("h1").screenshot() });
-  await expect(page.locator("img.avatar")).toBeVisible();
+  await expect(page.locator("main img.avatar")).toBeVisible();
   await page.screenshot({ path: info.outputPath("ayarlar.png"), fullPage: true });
   await noOverflow(page);
 
