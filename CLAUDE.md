@@ -6,6 +6,7 @@
 - Kullanıcı fiyat giremez. Fiyat yalnızca sunucuda `src/lib/link/preview.ts` ile okunur ve `items` tablosuna gizli anahtarla yazılır.
 - Tek istisna tarayıcı düğmesi (`src/lib/bookmarklet.ts`): sunucu okuyamazsa üyenin açtığı sayfadan gelen fiyat kullanılır, `price_source = 'browser'` olarak işaretlenir ve başka üyelere önbellekten verilmez. Amazon bu yolun dışındadır.
 - Mağazaların bot engelini aşmaya çalışma (sahte tarayıcı kimliği, proxy, kazıma servisi yok).
+- Yanlış fiyat, fiyatsızdan kötüdür: `src/lib/link/parse.ts` emin olamadığında `null` döner. Yeni bir mağaza biçimi eklerken gerçek sayfadaki yapıyı `tests/unit.test.ts` içine örnek olarak koy.
 - Dışarıdan adres açan her kod `src/lib/link/fetch.ts` içindeki `fetchPage`, `fetchData` veya `fetchImage` üzerinden geçer (iç ağ koruması).
 - Yetki veritabanı kurallarındadır. Yeni tabloya RLS ve sütun izni ekle, `tests/db.test.ts` ile sına. Yayındaki migration dosyasını değiştirme, yenisini ekle.
 - `supabaseAdmin()` kuralları aşar; yalnızca `requireMember()` sonrasında kullan.

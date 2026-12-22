@@ -22,7 +22,8 @@ export async function addProduct(id: string): Promise<{ error?: Key }> {
     if (preview === "limit") return { error: "err_link_limit" };
     if (preview === "invalid") return { error: "err_link" };
     // Mağaza şu anda okunamıyorsa ad ve fotoğraf ortak kayıttan gelir, fiyat boş kalır.
-    const read = { ...preview, name: preview.name ?? product.name, image_url: preview.image_url ?? product.image_url };
+    const known = preview.status === "ok" || preview.status === "partial" ? preview.name : null;
+    const read = { ...preview, name: known ?? product.name, image_url: preview.image_url ?? product.image_url };
     if (!(await saveItem(member.id, read, { name: read.name, got: false, listId: null }, id))) return { error: "err_generic" };
   }
   refresh();

@@ -1,4 +1,4 @@
-const TRACKING = /^(utm_\w+|fbclid|gclid|gbraid|wbraid|msclkid|igshid|srsltid)$/i;
+const TRACKING = /^(utm_\w+|fbclid|gclid|gbraid|wbraid|dclid|gad_\w+|srsltid|msclkid|yclid|ttclid|igshid|igsh|mc_cid|mc_eid|_gl|adjust_\w+)$/i;
 
 export function dropTracking(url: URL): URL {
   for (const key of [...url.searchParams.keys()]) if (TRACKING.test(key)) url.searchParams.delete(key);

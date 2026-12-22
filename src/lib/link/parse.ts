@@ -65,12 +65,47 @@ const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined 
 const hasType = (o: Json, ...names: string[]) =>
   list(o["@type"]).some((t) => typeof t === "string" && names.includes(t.replace(/^https?:\/\/schema\.org\//, "")));
 
-function* walk(node: unknown, depth = 0): Generator<Json> {
+/** listed: ürün bir listeden geliyor; sayfanın kendi ürünü olmayabilir. */
+function* walk(node: unknown, listed = false, depth = 0): Generator<{ node: Json; listed: boolean }> {
   if (depth > 6) return;
-  if (Array.isArray(node)) for (const n of node) yield* walk(n, depth + 1);
+  if (Array.isArray(node)) for (const n of node) yield* walk(n, listed, depth + 1);
   else if (isObject(node)) {
-    yield node;
-    for (const key of ["@graph", "mainEntity", "itemListElement", "item"]) if (node[key]) yield* walk(node[key], depth + 1);
+    yield { node, listed };
+    for (const key of ["@graph", "mainEntity", "mainEntityOfPage", "object", "itemListElement", "item"])
+      if (node[key]) yield* walk(node[key], listed || key === "itemListElement", depth + 1);
+  }
+}
+
+/** Mağazaların sık yaptığı JSON hatalarını (metin içinde satır sonu, fazla virgül) düzelterek okur. */
+export function looseJson(text: string): unknown {
+  const source = text.trim().replace(/^(?:<!--|\/\*\s*<!\[CDATA\[\s*\*\/|<!\[CDATA\[)|(?:-->|\/\*\s*\]\]>\s*\*\/|\]\]>)$/g, "").replace(/;\s*$/, "");
+  try {
+    return JSON.parse(source);
+  } catch {
+    let out = "";
+    let inString = false;
+    for (let i = 0; i < source.length; i++) {
+      const c = source[i];
+      if (inString) {
+        if (c === "\\") out += c + (source[++i] ?? "");
+        else if (c < " ") out += " ";
+        else {
+          out += c;
+          if (c === '"') inString = false;
+        }
+      } else if (c === ",") {
+        const next = /\S/.exec(source.slice(i + 1, i + 2000))?.[0];
+        if (next && !",]}".includes(next)) out += c;
+      } else {
+        out += c;
+        if (c === '"') inString = true;
+      }
+    }
+    try {
+      return JSON.parse(out);
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -93,8 +128,8 @@ function readImage(value: unknown): string | null {
   for (const v of list(value)) {
     if (typeof v === "string" && v) return v;
     if (isObject(v)) {
-      const url = v.contentUrl ?? v.url;
-      if (typeof url === "string" && url) return url;
+      const url = readImage(v.contentUrl) ?? readImage(v.url);
+      if (url) return url;
     }
   }
   return null;
@@ -113,14 +148,11 @@ const sameUrl = (value: unknown, page: URL) => {
 function fromJsonLd(root: HTMLElement, page: URL): ProductInfo | null {
   const products: Json[] = [];
   for (const script of root.querySelectorAll('script[type="application/ld+json"]')) {
-    let data: unknown;
-    try {
-      data = JSON.parse(script.rawText.trim().replace(/^<!--|-->$/g, ""));
-    } catch {
-      continue;
-    }
-    for (const node of walk(data))
-      if (hasType(node, "Product", "ProductGroup", "IndividualProduct", "ProductModel", "Vehicle", "Car", "VideoGame", "Book"))
+    for (const { node, listed } of walk(looseJson(script.rawText)))
+      if (
+        hasType(node, "Product", "ProductGroup", "IndividualProduct", "ProductModel", "Vehicle", "Car", "VideoGame", "Book") &&
+        (!listed || sameUrl(node.url ?? node["@id"], page))
+      )
         products.push(node);
   }
   if (!products.length) return null;
@@ -145,7 +177,9 @@ function fromJsonLd(root: HTMLElement, page: URL): ProductInfo | null {
   };
 }
 
-function fromMeta(root: HTMLElement): ProductInfo {
+const text = (el: HTMLElement) => decode(el.textContent).replace(/\s+/g, " ").trim();
+
+function fromMeta(root: HTMLElement, host: string): ProductInfo {
   const meta = (...names: string[]) => {
     for (const n of names) {
       const el = root.querySelector(`meta[property="${n}"]`) ?? root.querySelector(`meta[name="${n}"]`);
@@ -154,10 +188,12 @@ function fromMeta(root: HTMLElement): ProductInfo {
     }
     return null;
   };
-  const micro = (prop: string) => {
-    const el = root.querySelector(`[itemprop="${prop}"]`);
-    return el ? (el.getAttribute("content") ?? el.textContent).trim() || null : null;
-  };
+  const scope = root.querySelector('[itemtype*="schema.org/Product"]');
+  const value = (el: HTMLElement | null | undefined) => (el ? (el.getAttribute("content") ?? el.textContent).trim() || null : null);
+  const micro = (prop: string) => value(scope?.querySelector(`[itemprop="${prop}"]`) ?? root.querySelector(`[itemprop="${prop}"]`));
+  // Marka ve yorumların da adı vardır; yalnızca doğrudan ürüne ait olanı al.
+  const own = scope?.querySelectorAll('[itemprop="name"]').find((el) => el.parentNode?.closest("[itemscope]") === scope);
+  const image = scope?.querySelector('[itemprop="image"]');
   const pairs = [
     [meta("product:sale_price:amount"), meta("product:sale_price:currency")],
     [meta("product:price:amount", "og:price:amount"), meta("product:price:currency", "og:price:currency")],
@@ -171,8 +207,11 @@ function fromMeta(root: HTMLElement): ProductInfo {
     if (price && currency) break;
   }
   return {
-    name: meta("og:title", "twitter:title") ?? (root.querySelector("title")?.textContent.trim() || null),
-    imageUrl: meta("og:image:secure_url", "og:image", "twitter:image"),
+    name: value(own) ?? titleName(root, meta("og:title", "twitter:title") ?? text(root.querySelector("title") ?? root), meta("og:site_name"), host),
+    imageUrl:
+      meta("og:image:secure_url", "og:image", "twitter:image", "twitter:image:src") ??
+      image?.getAttribute("content") ?? image?.getAttribute("src") ?? image?.getAttribute("href") ??
+      root.querySelector('link[rel="image_src"]')?.getAttribute("href") ?? null,
     price: price && currency ? price : null,
     currency: price && currency ? currency : null,
   };
@@ -186,6 +225,124 @@ const decode = (s: string) =>
     return code > 31 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
   });
 
+const plain = (s: string) => s.toLocaleLowerCase("tr").replace(/ı/g, "i").replace(/[^\p{L}\p{N}]/gu, "");
+
+/** Sayfa başlığından mağaza adını ve "Fiyatı" gibi ekleri ayıklar. */
+function titleName(root: HTMLElement, rawTitle: string, site: string | null, host: string): string | null {
+  const title = decode(rawTitle).replace(/\s+/g, " ").trim();
+  const heading = root.querySelector("h1");
+  const h1 = heading ? text(heading) : "";
+  if (h1.length >= 4 && h1.length <= 160 && plain(title).includes(plain(h1))) return h1;
+  const shops = [site ? plain(decode(site)) : "", plain(host.replace(/^www\./, "")), plain(host.replace(/^www\./, "").split(".")[0])].filter((n) => n.length > 1);
+  const parts = title.split(/\s+[|–—-]\s+/);
+  while (parts.length > 1) {
+    const last = plain(parts[parts.length - 1]);
+    if (!shops.includes(last) && !/^fiyat(lar)?i(veözellikleri)?$/.test(last)) break;
+    parts.pop();
+  }
+  return (parts.length === title.split(/\s+[|–—-]\s+/).length ? title : parts.join(" - ")) || null;
+}
+
+const DOLLARS: [RegExp, string][] = [[/\.ca$/, "CAD"], [/\.au$/, "AUD"], [/\.nz$/, "NZD"], [/\.sg$/, "SGD"], [/\.hk$/, "HKD"], [/\.mx$/, "MXN"]];
+const NUMBER = String.raw`\d{1,3}(?:[.,\s']\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
+const MONEY = String.raw`₺|€|£|(?:US)?\$|TL|TRY|EUR|GBP|USD`;
+const PRICE_TEXT = new RegExp(`^(\\D{0,24}?)(?:(${MONEY})\\s?(${NUMBER})|(${NUMBER})\\s?(${MONEY}))(?:\\s(?:TL|TRY|EUR|GBP|USD))?(\\D{0,16})$`, "i");
+// Taksit, kargo, indirim tutarı ve eski fiyat, ürünün fiyatı değildir.
+const NOT_PRICE_TEXT = /taksit|kargo|üzeri|indirim|kazan|puan|kupon|\bay\b|aylık|\+|%|month|\/\s?mo|shipping|deliver|\bover\b|\bsave\b|\boff\b|\bwas\b|\bfrom\b|\bpoints?\b|coupon|[-–]\s*$/i;
+const NOT_PRICE_CLASS = /old|list-?price|strike|cross|previous|original|regular|compare|\brrp\b|msrp|\bwas\b|before|without|installment|taksit|shipping|cargo|kargo|saving|discount-?(amount|rate|badge)|coupon|basket|\bcart|sepet|eski|related|similar|recommend|carousel|slider/i;
+
+/** Ekranda yazan tek bir fiyat: "72.649 TL". Kuruşu ayrı kutuda ayraçsız yazan sayfalar ("$25" + "99") okunmaz. */
+function readMention(el: HTMLElement, host: string): Offer | "split" | null {
+  const shown = text(el);
+  if (shown.length < 2 || shown.length > 48) return null;
+  const m = PRICE_TEXT.exec(shown);
+  if (!m || NOT_PRICE_TEXT.test(m[1]) || NOT_PRICE_TEXT.test(m[6])) return null;
+  const pieces: string[] = [];
+  const collect = (n: HTMLElement) => {
+    for (const c of n.childNodes) if (c.nodeType === 3) pieces.push(c.textContent); else collect(c as HTMLElement);
+  };
+  collect(el);
+  if (pieces.filter((p) => /\d/.test(p)).length > 1) return "split";
+  // "$25" hemen yanında "99": para birimi başta yazılınca kuruş komşu kutuda kalabilir.
+  const around = m[2] && el.parentNode ? text(el.parentNode) : "";
+  if (/^[.,]?\s?\d/.test(around.slice(around.indexOf(shown) + shown.length))) return "split";
+  const mark = (m[2] ?? m[5]).toUpperCase();
+  const currency = mark === "$" ? (DOLLARS.find(([tld]) => tld.test(host))?.[1] ?? "USD") : parseCurrency(mark);
+  const price = parsePrice(m[3] ?? m[4]);
+  return price && currency ? { price, currency } : null;
+}
+
+/**
+ * Etiketi olmayan sayfada, ürün başlığının çevresindeki yazılı fiyat. Yanlış fiyat göstermek fiyatsız
+ * kalmaktan kötüdür: birden çok fiyat varsa yalnızca sayfanın kendi verisinin doğruladığı tek fiyat alınır.
+ */
+function fromText(root: HTMLElement, html: string, host: string): Offer | null {
+  const headings = root.querySelectorAll("h1").filter((h) => text(h));
+  if (headings.length !== 1) return null;
+  const skip = (el: HTMLElement, stop: HTMLElement) => {
+    for (let n: HTMLElement | null = el; n && n !== stop; n = n.parentNode)
+      if (/^(DEL|S|STRIKE|NAV|FOOTER|HEADER|ASIDE)$/.test(n.tagName ?? "") || NOT_PRICE_CLASS.test(`${n.getAttribute("class") ?? ""} ${n.id}`)) return true;
+    return false;
+  };
+  for (let area = headings[0].parentNode, up = 0; area && up < 8 && !/^(BODY|HTML)$/.test(area.tagName ?? ""); area = area.parentNode, up++) {
+    const found = new Map<string, Offer>();
+    const done = new Set<HTMLElement | null>();
+    let split = false;
+    // Sondan başa gidildiği için içteki öğe, kendisini saran öğeden önce gelir.
+    for (const el of area.querySelectorAll("*").reverse()) {
+      if (done.has(el)) {
+        done.add(el.parentNode);
+        continue;
+      }
+      if (/^(SCRIPT|STYLE|H1|OPTION|TEMPLATE)$/.test(el.tagName)) continue;
+      const offer = readMention(el, host);
+      if (!offer) continue;
+      done.add(el.parentNode);
+      if (skip(el, area)) continue;
+      if (offer === "split") split = true;
+      else found.set(`${offer.price} ${offer.currency}`, offer);
+    }
+    if (split && !found.size) return null;
+    if (!found.size) continue;
+    const offers = [...found.values()];
+    if (offers.length === 1 && !split) return offers[0];
+    const data = new Set<number | null>();
+    for (const m of html.matchAll(/(?:price|fiyat|\bvalue)["'\w-]{0,24}\s*[:=]\s*\\?["']?(\d[\d.,]*)/gi)) data.add(parsePrice(m[1]));
+    const confirmed = offers.filter((o) => data.has(o.price));
+    return confirmed.length === 1 ? confirmed[0] : null;
+  }
+  return null;
+}
+
+/** Mağazanın ürün yerine gösterdiği "robot musun" sayfası. Aşılmaz; okuma reddedilmiş sayılır. */
+export function isChallenge(html: string, pageUrl: string): boolean {
+  const title = /<title[^>]*>([^<]*)/i.exec(html)?.[1] ?? "";
+  return (
+    /^\s*(pardon our interruption|just a moment|bir dakika lütfen|attention required|access denied|robot check|are you a (robot|human)|verify you are human|security check|güvenlik (doğrulaması|kontrolü)|request blocked)/i.test(decode(title)) ||
+    /\/(challenge|captcha|splashui)(\/|$)/i.test(new URL(pageUrl).pathname)
+  );
+}
+
+const SHORT_WORDS = /^(ve|ile|için|and|of|the|for|with|in)$/;
+/** Sayfa okunamadığında adresteki ürün adı: /asus-rog-mouse_u27277 → "Asus Rog Mouse". */
+export function nameFromUrl(raw: string): string | null {
+  let best: string[] = [];
+  for (const part of new URL(raw).pathname.split("/")) {
+    let slug = part;
+    try {
+      slug = decodeURIComponent(part);
+    } catch {
+      // Bozuk kodlama olduğu gibi kalır.
+    }
+    slug = slug.replace(/\.(html?|aspx?|php)$/i, "").replace(/^_+/, "").replace(/(?:[-_](?:pm?|dp|sku|prd|u|i|o))?[-_]?(?:HBC?V?\w{8,}|[a-z]?\d{4,})$/i, "").replace(/-pm?$/i, "");
+    const words = slug.split(/[-_+\s]+/).filter(Boolean);
+    if (words.length > best.length && words.some((w) => /\p{L}{3}/u.test(w))) best = words;
+  }
+  if (best.length < 2) return null;
+  const name = best.map((w, i) => (i && SHORT_WORDS.test(w) ? w : /\d/.test(w) && w.length < 6 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(" ");
+  return name.slice(0, 160).trim();
+}
+
 /** Mağazanın sayfada bildirdiği asıl adres; ürün anahtarında kullanılır. */
 export function parseCanonical(html: string, pageUrl: string): string | null {
   const href = parse(html).querySelector('link[rel="canonical"]')?.getAttribute("href");
@@ -197,14 +354,14 @@ export function parseCanonical(html: string, pageUrl: string): string | null {
   }
 }
 
-/** Mağaza sayfasındaki yapılandırılmış veriyi (schema.org, Open Graph) okur. */
+/** Mağaza sayfasındaki ürünü okur: önce yapılandırılmış veri (schema.org, Open Graph), sonra ekrandaki fiyat. */
 export function parseProduct(html: string, pageUrl: string): ProductInfo {
   const page = new URL(pageUrl);
   const root = parse(html, { blockTextElements: { script: true, style: false, noscript: false } });
   const ld = fromJsonLd(root, page);
-  const meta = fromMeta(root);
+  const meta = fromMeta(root, page.hostname);
   const name = ld?.name ?? meta.name;
-  const priced = ld?.price ? ld : meta;
+  const priced = ld?.price ? ld : meta.price ? meta : fromText(root, html, page.hostname);
   let imageUrl: string | null = null;
   for (const candidate of [ld?.imageUrl, meta.imageUrl]) {
     if (!candidate || imageUrl) continue;
@@ -219,7 +376,7 @@ export function parseProduct(html: string, pageUrl: string): ProductInfo {
   return {
     name: name ? decode(name).replace(/\s+/g, " ").trim().slice(0, 160) || null : null,
     imageUrl,
-    price: priced.price,
-    currency: priced.currency,
+    price: priced?.price ?? null,
+    currency: priced?.currency ?? null,
   };
 }
