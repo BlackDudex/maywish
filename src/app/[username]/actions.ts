@@ -1,0 +1,83 @@
+"use server";
+import { refresh } from "next/cache";
+import { z } from "zod";
+import type { Key } from "@/i18n";
+import { requireMember } from "@/lib/auth";
+import { createPreview, getPreview, shopName, type Preview } from "@/lib/link/preview";
+import { supabaseAdmin, supabaseServer } from "@/lib/supabase/server";
+import { itemName } from "@/lib/validation";
+
+type Result = { error?: Key };
+const id = z.uuid();
+const today = () => new Date().toISOString().slice(0, 10);
+
+export async function previewLink(url: string): Promise<{ preview?: Preview; error?: Key }> {
+  const member = await requireMember();
+  if (typeof url !== "string" || url.length > 2048) return { error: "err_link" };
+  const result = await createPreview(member.id, url);
+  if (result === "invalid") return { error: "err_link" };
+  if (result === "limit") return { error: "err_link_limit" };
+  return { preview: result };
+}
+
+/** Fiyat tarayıcıdan alınmaz; sunucunun kaydettiği önizlemeden okunur. */
+export async function addItem(input: { previewId: string; name: string; got: boolean }): Promise<Result> {
+  const member = await requireMember();
+  const name = itemName.safeParse(input.name);
+  if (!name.success) return { error: "err_item_name" };
+  const preview = id.safeParse(input.previewId).success ? await getPreview(member.id, input.previewId) : null;
+  if (!preview) return { error: "err_preview_gone" };
+  const priced = preview.price !== null && preview.currency !== null;
+  const { error } = await supabaseAdmin().from("items").insert({
+    user_id: member.id,
+    url: preview.url,
+    shop: shopName(preview.url),
+    name: name.data,
+    image_url: preview.image_url,
+    price: priced ? preview.price : null,
+    currency: priced ? preview.currency : null,
+    price_checked_at: priced ? preview.fetched_at : null,
+    status: input.got === true ? "got" : "want",
+    got_at: input.got === true ? today() : null,
+  });
+  if (error) return { error: "err_generic" };
+  refresh();
+  return {};
+}
+
+export async function setGot(itemId: string, got: boolean): Promise<Result> {
+  await requireMember();
+  if (!id.safeParse(itemId).success) return { error: "err_generic" };
+  const { error } = await (await supabaseServer())
+    .from("items").update(got === true ? { status: "got", got_at: today() } : { status: "want", got_at: null }).eq("id", itemId);
+  if (error) return { error: "err_generic" };
+  refresh();
+  return {};
+}
+
+export async function removeItem(itemId: string): Promise<Result> {
+  await requireMember();
+  if (!id.safeParse(itemId).success) return { error: "err_generic" };
+  const { error } = await (await supabaseServer()).from("items").delete().eq("id", itemId);
+  if (error) return { error: "err_generic" };
+  refresh();
+  return {};
+}
+
+export async function refreshPrice(itemId: string): Promise<Result> {
+  const member = await requireMember();
+  if (!id.safeParse(itemId).success) return { error: "err_generic" };
+  // Veritabanı kuralı, başkasının ürününü burada görünmez kılar.
+  const { data: item } = await (await supabaseServer()).from("items").select("url").eq("id", itemId).eq("user_id", member.id).maybeSingle();
+  if (!item) return { error: "err_generic" };
+  const preview = await createPreview(member.id, item.url, true);
+  if (preview === "limit") return { error: "err_link_limit" };
+  if (preview === "invalid" || preview.price === null || !preview.currency) return { error: "err_price_refresh" };
+  const { error } = await supabaseAdmin()
+    .from("items")
+    .update({ price: preview.price, currency: preview.currency, price_checked_at: preview.fetched_at })
+    .eq("id", itemId).eq("user_id", member.id);
+  if (error) return { error: "err_generic" };
+  refresh();
+  return {};
+}
