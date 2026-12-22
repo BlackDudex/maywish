@@ -3,7 +3,8 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { checkUrl, fetchPage, isPublicAddress, LinkError } from "../src/lib/link/fetch.ts";
-import { parseCurrency, parsePrice, parsePriceText, parseProduct } from "../src/lib/link/parse.ts";
+import { isChallenge, looseJson, nameFromUrl, parseCurrency, parsePrice, parsePriceText, parseProduct } from "../src/lib/link/parse.ts";
+import { parseSteam } from "../src/lib/link/steam.ts";
 import { safeNext, username } from "../src/lib/validation.ts";
 
 const PAGE = "https://shop.example.com/p/oled?variant=2";
@@ -69,6 +70,76 @@ test("seçilen fiyat metni", () => {
   for (const text of ["", "42.999", "TL", "CA$ 20", "2024 model"]) assert.equal(parsePriceText(text), null, text);
 });
 
+test("bozuk JSON-LD: yorumda satır sonu, fazla virgül, sonda noktalı virgül", () => {
+  const p = parseProduct(
+    `<script type="application/ld+json">{"@type":"Product","name":"INNO3D RTX 5070 Ekran Kart&#x131;","image":"https://cdn.example.com/a.jpg","review":[{"reviewBody":"İyi, güzel\n\tteşekkürler \\"harika\\", }",},],,"offers":{"@type":"Offer","price":"72649","priceCurrency":"TRY",},};</script>`,
+    PAGE,
+  );
+  assert.deepEqual(p, { name: "INNO3D RTX 5070 Ekran Kartı", imageUrl: "https://cdn.example.com/a.jpg", price: 72649, currency: "TRY" });
+  assert.equal(looseJson("{hiç değil"), null);
+});
+
+test("görsel listesi ve listeden gelen ürünler", () => {
+  const p = parseProduct(ld({ "@type": "Product", name: "Ayakkabı", image: { contentUrl: ["https://cdn.example.com/1.jpg", "https://cdn.example.com/2.jpg"] } }), PAGE);
+  assert.equal(p.imageUrl, "https://cdn.example.com/1.jpg");
+  const items = [{ item: { "@type": "Product", name: "Başka", url: "/p/baska", offers: { price: 5, priceCurrency: "USD" } } }];
+  const list = parseProduct(`<title>Kategori</title>${ld({ "@type": "ItemList", itemListElement: items })}`, PAGE);
+  assert.deepEqual([list.name, list.price], ["Kategori", null]);
+});
+
+test("ekrandaki fiyat", () => {
+  const price = (body: string, url = PAGE) => {
+    const p = parseProduct(`<title>Lamba</title><header><b>99 TL</b></header><main><div><h1>Lamba</h1></div>${body}</main>`, url);
+    return p.price && `${p.price} ${p.currency}`;
+  };
+  assert.equal(price('<p id="m"> 72.649 <span>TL</span></p>'), "72649 TRY");
+  assert.equal(price('<span class="oldPrice">15.919 TL</span><del>16.000 TL</del><div class="newPrice"><ins>14.486,29 TL</ins></div>'), "14486.29 TRY");
+  assert.equal(price('<div>4.999 ₺</div><div class="priceinstallment">1.666,33₺ x 3 ay</div><p>500 TL üzeri kargo bedava</p><p>100 TL indirim</p>'), "4999 TRY");
+  assert.equal(price("<b>$1,299.00</b>"), "1299 USD");
+  assert.equal(price("<b>$1,299.00</b>", "https://shop.example.ca/p/1"), "1299 CAD");
+  // Kuruşu ayrı kutuda yazan sayfa 100 kat yanlış okunmamalı.
+  assert.equal(price("<b>$25<sup>99</sup></b>"), null);
+  assert.equal(price("<b><i>$25</i><sup>99</sup></b>"), null);
+  // Birden çok fiyat: yalnızca sayfa verisinin doğruladığı alınır.
+  assert.equal(price("<b>500 TL</b><b>700 TL</b>"), null);
+  assert.equal(price('<b>500 TL</b><b>700 TL</b><script>x({"unit_sale_price":700.00})</script>'), "700 TRY");
+  assert.equal(price('<b>500 TL</b><b>700 TL</b><script>x({"price":700,"listPrice":500})</script>'), null);
+  assert.equal(price("<p>2024 model</p>"), null);
+});
+
+test("ürün adı", () => {
+  const name = (html: string, url = "https://www.itopya.com/x") => parseProduct(html, url).name;
+  assert.equal(name('<meta property="og:title" content="ASUS ROG Mouse | ITOPYA">'), "ASUS ROG Mouse");
+  assert.equal(name('<meta property="og:title" content="Kitaplık - BILLY | IKEA"><meta property="og:site_name" content="IKEA">'), "Kitaplık - BILLY");
+  assert.equal(name('<title>Nike Ayakkabı - Fiyatı</title>'), "Nike Ayakkabı");
+  assert.equal(name('<title>ELDEN RING Steam\'de %35 İndirimli</title><div itemscope itemtype="http://schema.org/Product"><span itemprop="name">ELDEN RING</span></div>'), "ELDEN RING");
+  assert.equal(name('<title>Lamba Fiyatı ve Yorumları</title><h1>Lamba</h1>'), "Lamba");
+});
+
+test("adresten ürün adı", () => {
+  for (const [url, expected] of [
+    ["https://www.itopya.com/asus-rog-strix-impact-iii-rgb-beyaz-kablosuz-gaming-mouse_u27277", "Asus Rog Strix Impact Iii Rgb Beyaz Kablosuz Gaming Mouse"],
+    ["https://www.trendyol.com/nike/erkek-spor-ayakkabi-p-822362022", "Erkek Spor Ayakkabi"],
+    ["https://www.hepsiburada.com/airpods-pro-kilif-p-HBCV00002IE5SI", "Airpods Pro Kilif"],
+    ["https://www.vatanbilgisayar.com/inno3d-geforce-rtx-5070-ekran-karti.html", "Inno3d Geforce Rtx 5070 Ekran Karti"],
+    ["https://www.ebay.com/itm/157601398772", null], ["https://example.com/", null], ["https://ty.gl/abc123", null],
+  ] as const) assert.equal(nameFromUrl(url), expected, url);
+});
+
+test("robot sorgusu sayfası ürün sayılmaz", () => {
+  assert.equal(isChallenge("<title>Pardon Our Interruption...</title>", PAGE), true);
+  assert.equal(isChallenge("<title>x</title>", "https://www.ebay.com/splashui/challenge?ap=1"), true);
+  assert.equal(isChallenge("<title>Robot süpürge</title>", PAGE), false);
+});
+
+test("Steam cevabı", () => {
+  const reply = (data: unknown) => JSON.stringify({ 12: { success: true, data } });
+  assert.deepEqual(parseSteam(reply({ name: "ELDEN RING", header_image: "https://cdn.example.com/h.jpg", price_overview: { currency: "USD", final: 2599 } }), "12"),
+    { name: "ELDEN RING", imageUrl: "https://cdn.example.com/h.jpg", price: 25.99, currency: "USD" });
+  assert.equal(parseSteam(reply({ name: "Bedava" }), "12")?.price, null);
+  assert.equal(parseSteam('{"12":{"success":false}}', "12"), null);
+});
+
 test("iç ağ adresleri engellenir", async () => {
   for (const ip of ["127.0.0.1", "10.1.2.3", "169.254.169.254", "192.168.1.1", "100.64.0.1", "::1", "fe80::1", "fc00::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::"])
     assert.equal(isPublicAddress(ip), false, ip);
@@ -80,8 +151,13 @@ test("iç ağ adresleri engellenir", async () => {
 });
 
 test("yönlendirme, sıkıştırma ve boyut", async () => {
+  let flaky = 0;
   const server = createServer((req, res) => {
     if (req.url === "/r") return res.writeHead(302, { location: "/p" }).end();
+    if (req.url === "/cookie")
+      return req.headers.cookie === "a=1" ? res.writeHead(200, { "content-type": "text/html" }).end("tamam") : res.writeHead(302, { location: "/cookie", "set-cookie": ["a=1; Path=/", "b=2; Domain=example.com"] }).end();
+    if (req.url === "/refresh") return res.writeHead(200, { "content-type": "text/html" }).end('<meta http-equiv="refresh" content="0; url=/p">');
+    if (req.url === "/flaky" && !flaky++) return req.socket.destroy();
     if (req.url === "/loop") return res.writeHead(302, { location: "/loop" }).end();
     if (req.url === "/json") return res.writeHead(200, { "content-type": "application/json" }).end("{}");
     if (req.url === "/big") return res.writeHead(200, { "content-type": "text/html", "content-encoding": "gzip" }).end(gzipSync(Buffer.alloc(30e6, 97)));
@@ -92,6 +168,10 @@ test("yönlendirme, sıkıştırma ve boyut", async () => {
   const o = { allowPrivate: true };
   try {
     assert.deepEqual(await fetchPage(base + "/r", o), { url: base + "/p", html: "ş" });
+    assert.equal((await fetchPage(base + "/cookie", o)).html, "tamam");
+    assert.equal((await fetchPage(base + "/refresh", o)).url, base + "/p");
+    assert.equal((await fetchPage(base + "/flaky", o)).html, "ş");
+    assert.equal((await fetchPage(base + "/json", { ...o, json: true })).html, "{}");
     assert.ok((await fetchPage(base + "/big", o)).html.length < 5e6);
     await assert.rejects(fetchPage(base + "/loop", o));
     await assert.rejects(fetchPage(base + "/json", o));

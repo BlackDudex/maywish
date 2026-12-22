@@ -7,7 +7,7 @@ import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const TIMEOUT_MS = 9000;
-const USER_AGENT = "Mozilla/5.0 (compatible; MaywishLinkPreview/1.0)";
+const USER_AGENT = "Mozilla/5.0 (compatible; MaywishLinkPreview/1.1; +https://maywish.vercel.app)";
 
 export class LinkError extends Error {
   /** Mağazanın yanıt kodu; yanıt hiç gelmediyse 0. */
@@ -67,7 +67,25 @@ export function checkUrl(raw: string, allowPrivate = false): URL {
   return url;
 }
 
-function open(url: URL, allowPrivate: boolean, signal: AbortSignal): Promise<IncomingMessage> {
+type Cookie = { name: string; value: string; domain: string; exact: boolean };
+
+/** Yalnızca bu okuma sürerken tutulur; bazı mağazalar ilk yanıtta çerez verip aynı sayfaya yönlendirir. */
+function keepCookies(jar: Cookie[], res: IncomingMessage, host: string) {
+  for (const line of res.headers["set-cookie"] ?? []) {
+    const m = /^\s*([^=;\s]+)=([^;\r\n]*)/.exec(line);
+    if (!m) continue;
+    const wanted = /;\s*domain=\.?([^;\s]+)/i.exec(line)?.[1].toLowerCase();
+    if (wanted && host !== wanted && !(wanted.includes(".") && host.endsWith(`.${wanted}`))) continue;
+    const cookie = { name: m[1], value: m[2], domain: wanted ?? host, exact: !wanted };
+    const old = jar.findIndex((c) => c.name === cookie.name && c.domain === cookie.domain);
+    if (old >= 0) jar.splice(old, 1);
+    if (jar.length < 40) jar.push(cookie);
+  }
+}
+const cookiesFor = (jar: Cookie[], host: string) =>
+  jar.filter((c) => host === c.domain || (!c.exact && host.endsWith(`.${c.domain}`))).map((c) => `${c.name}=${c.value}`).join("; ");
+
+function open(url: URL, allowPrivate: boolean, signal: AbortSignal, accept: string, cookie: string): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const send = url.protocol === "https:" ? httpsRequest : httpRequest;
     const req = send(url, {
@@ -76,7 +94,8 @@ function open(url: URL, allowPrivate: boolean, signal: AbortSignal): Promise<Inc
       lookup: allowPrivate ? undefined : guardedLookup,
       headers: {
         "user-agent": USER_AGENT,
-        accept: "text/html,application/xhtml+xml",
+        accept,
+        ...(cookie && { cookie }),
         "accept-language": "en;q=0.8,tr;q=0.7",
         "accept-encoding": "gzip, br",
       },
@@ -112,22 +131,56 @@ async function readBody(res: IncomingMessage): Promise<string> {
   }
 }
 
-export async function fetchPage(raw: string, { allowPrivate = false } = {}): Promise<{ url: string; html: string }> {
+/** Kısa linklerin kullandığı sayfa içi yönlendirme. */
+const metaRefresh = (html: string) =>
+  html.length < 20_000
+    ? /<meta[^>]+http-equiv=["']?refresh["']?[^>]+content=["']\s*[0-3]\s*;\s*url=['"]?([^"'>]+)/i.exec(html)?.[1].replace(/&amp;/g, "&")
+    : undefined;
+
+export async function fetchPage(raw: string, { allowPrivate = false, json = false } = {}): Promise<{ url: string; html: string }> {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const accept = json ? "application/json" : "text/html,application/xhtml+xml,*/*;q=0.5";
+  const jar: Cookie[] = [];
   let url = checkUrl(raw, allowPrivate);
+  let retried = false;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const res = await open(url, allowPrivate, signal);
+    let res: IncomingMessage;
+    try {
+      res = await open(url, allowPrivate, signal, accept, cookiesFor(jar, url.hostname));
+    } catch (e) {
+      // Kopan bağlantı bir kez yeniden denenir; engellenen adres denenmez.
+      if (retried || signal.aborted || !["ECONNRESET", "EPIPE", "EAI_AGAIN"].includes((e as { code?: string }).code ?? "")) throw e;
+      retried = true;
+      hop--;
+      continue;
+    }
     const status = res.statusCode ?? 0;
+    keepCookies(jar, res, url.hostname);
     if (status >= 300 && status < 400 && res.headers.location) {
       res.destroy();
       url = checkUrl(new URL(res.headers.location, url).href, allowPrivate);
       continue;
     }
-    if (status !== 200 || !/html/i.test(String(res.headers["content-type"] ?? ""))) {
+    if ((status === 502 || status === 504) && !retried) {
+      res.destroy();
+      retried = true;
+      hop--;
+      continue;
+    }
+    if (status !== 200 || !(json ? /json/i : /html/i).test(String(res.headers["content-type"] ?? ""))) {
       res.destroy();
       throw new LinkError(`status ${status}`, status);
     }
-    return { url: url.href, html: await readBody(res) };
+    const html = await readBody(res);
+    const next = json ? undefined : metaRefresh(html);
+    if (next) {
+      const target = checkUrl(new URL(next, url).href, allowPrivate);
+      if (target.href !== url.href) {
+        url = target;
+        continue;
+      }
+    }
+    return { url: url.href, html };
   }
   throw new LinkError("too many redirects");
 }

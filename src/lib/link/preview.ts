@@ -2,7 +2,8 @@ import "server-only";
 import { supabaseAdmin } from "../supabase/server";
 import { checkUrl, fetchPage, LinkError } from "./fetch";
 import type { Capture } from "../bookmarklet";
-import { parsePriceText, parseProduct } from "./parse";
+import { isChallenge, nameFromUrl, parsePriceText, parseProduct } from "./parse";
+import { readSteam } from "./steam";
 
 export type Preview = {
   id: string;
@@ -20,6 +21,9 @@ export type Preview = {
 const COLUMNS = "id, url, status, name, image_url, price, currency, fetched_at, source";
 const HOURLY_LIMIT = 40;
 const CACHE_MS = 60 * 60 * 1000;
+/** Mağaza o an yanıt vermezse, sunucunun bu süre içinde okuduğu son fiyat tarihiyle birlikte kullanılır. */
+const FALLBACK_MS = 7 * 24 * 60 * 60 * 1000;
+const TRACKING = /^(utm_\w+|fbclid|gclid|gbraid|wbraid|dclid|gad_\w+|srsltid|msclkid|yclid|ttclid|igshid|igsh|mc_cid|mc_eid|_gl|adjust_\w+)$/i;
 
 // Amazon fiyatı yalnızca kendi API'sinden göstermeye izin veriyor; sayfasını okumuyoruz.
 const UNSUPPORTED = /(^|\.)(amazon\.[a-z.]{2,6}|amzn\.[a-z]{2,3}|a\.co)$/;
@@ -28,10 +32,57 @@ const allowPrivate = process.env.NODE_ENV !== "production" && process.env.LINK_P
 
 export const shopName = (url: string) => new URL(url).hostname.replace(/^www\./, "");
 
-function cleanUrl(raw: string): string {
-  const url = checkUrl(/^[a-z][a-z\d+.-]*:/i.test(raw.trim()) ? raw : `https://${raw.trim()}`, allowPrivate);
-  for (const key of [...url.searchParams.keys()]) if (/^(utm_\w+|fbclid|gclid|msclkid|igshid)$/i.test(key)) url.searchParams.delete(key);
+/** Mağaza uygulamalarının paylaştığı "Şu ürüne bak: https://..." metninden de linki alır. */
+export function cleanUrl(raw: string): string {
+  const text = raw.trim();
+  const shared = /https?:\/\/[^\s<>"]+/i.exec(text)?.[0];
+  const url = checkUrl(shared ?? (/^[a-z][a-z\d+.-]*:/i.test(text) ? text : `https://${text}`), allowPrivate);
+  for (const key of [...url.searchParams.keys()]) if (TRACKING.test(key)) url.searchParams.delete(key);
   return url.href;
+}
+
+type Row = Omit<Preview, "id" | "refused">;
+
+/** Son sunucu okuması. Tarayıcıdan gelen bilgi başka üyelere gösterilmez. */
+async function lastRead(url: string, maxAge: number, statuses: Preview["status"][]): Promise<Row | null> {
+  const { data } = await supabaseAdmin()
+    .from("link_previews")
+    .select(COLUMNS)
+    .eq("url", url)
+    .eq("source", "server")
+    .in("status", statuses)
+    .gte("fetched_at", new Date(Date.now() - maxAge).toISOString())
+    .order("fetched_at", { ascending: false })
+    .limit(1)
+    .maybeSingle<Preview>();
+  if (!data) return null;
+  const { status, name, image_url, price, currency, fetched_at } = data;
+  return { url, status, name, image_url, price, currency, fetched_at, source: "server" };
+}
+
+async function readShop(url: string): Promise<{ row: Row; refused: boolean }> {
+  const empty = { url, name: nameFromUrl(url), image_url: null, price: null, currency: null, fetched_at: new Date().toISOString(), source: "server" as const };
+  if (UNSUPPORTED.test(new URL(url).hostname)) return { row: { ...empty, status: "unsupported" }, refused: false };
+  try {
+    const steam = await readSteam(url);
+    if (steam) return { row: { ...empty, ...steam, status: steam.price ? "ok" : "partial" }, refused: false };
+    const page = await fetchPage(url, { allowPrivate });
+    // Kısa link mağazaya çıktıysa ürün, mağazanın adresiyle kaydedilir.
+    const final = cleanUrl(page.url);
+    const moved = new URL(final).hostname !== new URL(url).hostname;
+    if (UNSUPPORTED.test(new URL(final).hostname))
+      return { row: { ...empty, url: final, name: nameFromUrl(final) ?? empty.name, status: "unsupported" }, refused: false };
+    if (isChallenge(page.html, page.url)) throw new LinkError("challenge page", 403);
+    const p = parseProduct(page.html, page.url);
+    return {
+      row: { ...empty, url: moved && p.price ? final : url, status: p.price ? "ok" : "partial", name: p.name ?? empty.name, image_url: p.imageUrl, price: p.price, currency: p.currency },
+      refused: false,
+    };
+  } catch (e) {
+    const { name, message, code } = e as Error & { code?: string };
+    console.warn("link preview failed", shopName(url), e instanceof LinkError ? message : (code ?? name));
+    return { row: { ...empty, status: "failed" }, refused: e instanceof LinkError && [401, 403, 429, 503].includes(e.status) };
+  }
 }
 
 /** userId, çağıran işlemde doğrulanmış olmalı. fresh: önbelleği atlar. */
@@ -52,40 +103,12 @@ export async function createPreview(userId: string, raw: string, fresh = false):
   if ((count ?? 0) >= HOURLY_LIMIT) return "limit";
 
   let refused = false;
-  let row: Omit<Preview, "id">;
-  const { data: hit } = fresh
-    ? { data: null }
-    : await db
-        .from("link_previews")
-        .select(COLUMNS)
-        .eq("url", url)
-        // Tarayıcıdan gelen bilgi başka üyelere gösterilmez.
-        .eq("source", "server")
-        .in("status", ["ok", "partial"])
-        .gte("fetched_at", new Date(Date.now() - CACHE_MS).toISOString())
-        .order("fetched_at", { ascending: false })
-        .limit(1)
-        .maybeSingle<Preview>();
-  if (hit) {
-    const { status, name, image_url, price, currency, fetched_at } = hit;
-    row = { url, status, name, image_url, price, currency, fetched_at, source: "server" };
-  } else {
-    const empty = { url, name: null, image_url: null, price: null, currency: null, fetched_at: new Date().toISOString(), source: "server" as const };
-    if (UNSUPPORTED.test(new URL(url).hostname)) row = { ...empty, status: "unsupported" };
-    else
-      try {
-        const page = await fetchPage(url, { allowPrivate });
-        if (UNSUPPORTED.test(new URL(page.url).hostname)) row = { ...empty, status: "unsupported" };
-        else {
-          const p = parseProduct(page.html, page.url);
-          row = { ...empty, status: p.price ? "ok" : "partial", name: p.name, image_url: p.imageUrl, price: p.price, currency: p.currency };
-        }
-      } catch (e) {
-        const { name, message, code } = e as Error & { code?: string };
-        console.warn("link preview failed", shopName(url), e instanceof LinkError ? message : (code ?? name));
-        refused = e instanceof LinkError && [401, 403, 429, 503].includes(e.status);
-        row = { ...empty, status: "failed" };
-      }
+  let row = fresh ? null : await lastRead(url, CACHE_MS, ["ok", "partial"]);
+  if (!row) {
+    ({ row, refused } = await readShop(url));
+    // Fiyat yenilenirken eski fiyat yenisiymiş gibi gösterilmez.
+    const old = row.status === "failed" && !fresh ? await lastRead(url, FALLBACK_MS, ["ok"]) : null;
+    if (old) [row, refused] = [old, false];
   }
   const { data, error } = await db.from("link_previews").insert({ ...row, requested_by: userId }).select(COLUMNS).single<Preview>();
   if (error) throw error;
