@@ -3,9 +3,9 @@ import { supabaseServer } from "./supabase/server";
 
 export type Item = {
   id: string; url: string; shop: string; name: string; image_url: string | null; price: number | null; currency: string | null;
-  price_checked_at: string | null; status: "want" | "got"; got_at: string | null; created_at: string;
+  price_checked_at: string | null; price_source: "server" | "browser"; status: "want" | "got"; got_at: string | null; created_at: string;
 };
-const COLUMNS = "id, url, shop, name, image_url, price, currency, price_checked_at, status, got_at, created_at";
+const COLUMNS = "id, url, shop, name, image_url, price, currency, price_checked_at, price_source, status, got_at, created_at";
 
 export async function ownItems(userId: string): Promise<Item[]> {
   const { data, error } = await (await supabaseServer())

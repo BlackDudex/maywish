@@ -60,6 +60,7 @@ test("başkasının profili ve ürünü değiştirilemez", async () => {
 
 test("fiyat ve önizleme tarayıcıdan yazılamaz", async () => {
   denied(await a.db.from("items").update({ price: 1 }).eq("id", item));
+  denied(await a.db.from("items").update({ price_source: "server" }).eq("id", item));
   denied(await a.db.from("items").insert({ user_id: a.id, url: "https://a.com", shop: "a", name: "x", price: 1, currency: "TRY" }));
   denied(await a.db.from("link_previews").select("id"));
   assert.ifError((await a.db.from("items").update({ name: "Masa lambası" }).eq("id", item)).error);

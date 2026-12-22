@@ -9,7 +9,14 @@ const MAX_REDIRECTS = 5;
 const TIMEOUT_MS = 9000;
 const USER_AGENT = "Mozilla/5.0 (compatible; MaywishLinkPreview/1.0)";
 
-export class LinkError extends Error {}
+export class LinkError extends Error {
+  /** Mağazanın yanıt kodu; yanıt hiç gelmediyse 0. */
+  status: number;
+  constructor(message: string, status = 0) {
+    super(message);
+    this.status = status;
+  }
+}
 
 // Kullanıcının verdiği adres sunucunun iç ağına ulaşamamalı.
 const blocked = new BlockList();
@@ -118,7 +125,7 @@ export async function fetchPage(raw: string, { allowPrivate = false } = {}): Pro
     }
     if (status !== 200 || !/html/i.test(String(res.headers["content-type"] ?? ""))) {
       res.destroy();
-      throw new LinkError(`status ${status}`);
+      throw new LinkError(`status ${status}`, status);
     }
     return { url: url.href, html: await readBody(res) };
   }

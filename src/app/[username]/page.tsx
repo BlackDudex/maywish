@@ -96,6 +96,7 @@ export default async function ProfilePage({ params, searchParams }: PageProps<"/
               {prices && (i.price !== null && i.currency ? (
                 <p className="price" title={i.price_checked_at ? t("price_on", { date: shortDate(i.price_checked_at, lang) }) : undefined}>{money(i.price, i.currency, lang)}</p>
               ) : <p className="muted">{t("no_price")}</p>)}
+              {prices && i.price !== null && i.price_source === "browser" && <p className="muted small">{t("from_browser")}</p>}
               {i.got_at && <p className="got">{t("got_on", { date: shortDate(i.got_at, lang) })}</p>}
               {mine && <ItemActions id={i.id} got={i.status === "got"} />}
             </li>

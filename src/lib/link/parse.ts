@@ -52,6 +52,14 @@ export function parseCurrency(value: unknown): string | null {
   }
 }
 
+/** Üyenin sayfada seçtiği fiyat metni: "42.999,00 TL", "€ 15.900". */
+export function parsePriceText(text: string): Offer | null {
+  const price = parsePrice(text);
+  const mark = /₺|€|£|(?<![A-Z])(?:US)?\$|(?<![A-Z])[A-Z]{2,3}(?![A-Z])/i.exec(text.toUpperCase())?.[0];
+  const currency = parseCurrency(mark === "$" ? "USD" : mark);
+  return price && currency ? { price, currency } : null;
+}
+
 const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
 const hasType = (o: Json, ...names: string[]) =>

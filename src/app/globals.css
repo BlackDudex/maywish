@@ -102,6 +102,8 @@ div.pic { background: var(--panel); color: var(--muted); }
 .item .got { color: var(--good); font-size: 14px; font-weight: 550; }
 .item .acts { display: flex; flex-wrap: wrap; gap: 0 16px; font-size: 14px; }
 
+.steps { padding-left: 22px; list-style: decimal; display: grid; gap: 12px; }
+
 .settings { width: min(620px, 100%); margin-inline: auto; display: grid; gap: 36px; }
 .settings section { display: grid; gap: 16px; border-top: 1px solid var(--line); padding-top: 28px; }
 .settings form { display: grid; gap: 16px; justify-items: start; }

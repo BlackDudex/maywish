@@ -3,7 +3,8 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import type { Key } from "@/i18n";
 import { requireMember } from "@/lib/auth";
-import { createPreview, getPreview, shopName, type Preview } from "@/lib/link/preview";
+import type { Capture } from "@/lib/bookmarklet";
+import { createBrowserPreview, createPreview, getPreview, shopName, type Preview } from "@/lib/link/preview";
 import { supabaseAdmin, supabaseServer } from "@/lib/supabase/server";
 import { itemName } from "@/lib/validation";
 
@@ -20,7 +21,19 @@ export async function previewLink(url: string): Promise<{ preview?: Preview; err
   return { preview: result };
 }
 
-/** Fiyat tarayıcıdan alınmaz; sunucunun kaydettiği önizlemeden okunur. */
+const capture = z.object({ url: z.string().max(2048), html: z.string().max(600_000), selection: z.string().max(100) });
+
+export async function previewCapture(input: Capture): Promise<{ preview?: Preview; error?: Key }> {
+  const member = await requireMember();
+  const parsed = capture.safeParse(input);
+  if (!parsed.success) return { error: "err_link" };
+  const result = await createBrowserPreview(member.id, parsed.data);
+  if (result === "invalid") return { error: "err_link" };
+  if (result === "limit") return { error: "err_link_limit" };
+  return { preview: result };
+}
+
+/** Fiyat bu istekten alınmaz; sunucunun kaydettiği önizlemeden okunur. */
 export async function addItem(input: { previewId: string; name: string; got: boolean }): Promise<Result> {
   const member = await requireMember();
   const name = itemName.safeParse(input.name);
@@ -37,6 +50,7 @@ export async function addItem(input: { previewId: string; name: string; got: boo
     price: priced ? preview.price : null,
     currency: priced ? preview.currency : null,
     price_checked_at: priced ? preview.fetched_at : null,
+    price_source: preview.source,
     status: input.got === true ? "got" : "want",
     got_at: input.got === true ? today() : null,
   });
@@ -75,7 +89,7 @@ export async function refreshPrice(itemId: string): Promise<Result> {
   if (preview === "invalid" || preview.price === null || !preview.currency) return { error: "err_price_refresh" };
   const { error } = await supabaseAdmin()
     .from("items")
-    .update({ price: preview.price, currency: preview.currency, price_checked_at: preview.fetched_at })
+    .update({ price: preview.price, currency: preview.currency, price_checked_at: preview.fetched_at, price_source: "server" })
     .eq("id", itemId).eq("user_id", member.id);
   if (error) return { error: "err_generic" };
   refresh();

@@ -139,7 +139,7 @@ test("linkten ürün ekleme, alma, fiyat yenileme ve silme", async ({ page }, in
   await page.getByRole("button", { name: "Listeme ekle" }).click();
   await expect(page.getByRole("listitem")).toHaveCount(3);
   await add(page, "/kapali");
-  await expect(page.getByText("Mağaza sayfası okunamadı.")).toBeVisible();
+  await expect(page.getByText("Bu mağaza sitemizin sayfayı okumasını reddetti.")).toBeVisible();
   await page.getByRole("button", { name: "Vazgeç" }).click();
   await page.getByLabel("Ürün linki").fill("https://www.amazon.com.tr/dp/B0TEST");
   await page.getByRole("button", { name: "Bilgileri getir" }).click();
@@ -235,4 +235,47 @@ test("korumalı sayfalar, dil ve kullanıcı adı seçme", async ({ page }) => {
   await expect(page).toHaveURL(`/${user.username}`);
   await expect(page.getByRole("heading", { name: "Deniz" })).toBeVisible();
   expect((await page.goto("/olmayan_uye"))!.status()).toBe(404);
+});
+
+test("sunucuyu reddeden mağazadan tarayıcı düğmesiyle ekleme", async ({ page, context }, info) => {
+  await page.goto("/items/add");
+  const button = page.getByText("Maywish'e ekle", { exact: true });
+  await expect(button).toHaveAttribute("href", /^javascript:/);
+  const code = decodeURIComponent((await button.getAttribute("href"))!.slice("javascript:".length));
+  await page.screenshot({ path: info.outputPath("dugme.png"), fullPage: true });
+  await noOverflow(page);
+  const press = async (path: string, select?: string) => {
+    const shop = await context.newPage();
+    await shop.goto(SHOP + path);
+    if (select) await shop.locator(select).selectText();
+    const opened = context.waitForEvent("page");
+    await shop.evaluate(code);
+    return opened;
+  };
+
+  // Giriş yapmadan basılırsa ürün girişten sonra kaldığı yerden sürer.
+  const user = newUser();
+  await admin.auth.admin.createUser({ email: user.email, password: PASSWORD, email_confirm: true, user_metadata: { username: user.username } });
+  const first = await press("/kapali");
+  await first.getByRole("main").getByRole("link", { name: "Giriş yap" }).click();
+  await expect(first).toHaveURL(/login/);
+  await logIn(first, user.email);
+  await expect(first.getByLabel("Ürün adı")).toHaveValue("Oyuncu monitörü");
+  await expect(first.getByText("₺7.499")).toBeVisible();
+  await first.getByRole("button", { name: "Listeme ekle" }).click();
+  await expect(first).toHaveURL(`/${user.username}`);
+  await expect(first.getByRole("listitem").getByText("Üyenin tarayıcısından okundu")).toBeVisible();
+
+  const none = await press("/kapali-etiketsiz");
+  await expect(none.getByText("Fiyat bulunamadı.")).toBeVisible();
+  const picked = await press("/kapali-etiketsiz", "#fiyat");
+  await expect(picked.getByText("₺15.250")).toBeVisible();
+  await noOverflow(picked);
+
+  // Tarayıcıdan gelen fiyat başka üyeye önbellekten gösterilmez.
+  const { data } = await admin.from("link_previews").select("source").eq("url", `${SHOP}/kapali`).eq("source", "browser");
+  expect(data!.length).toBeGreaterThan(0);
+  await first.getByLabel("Ürün linki").fill(`${SHOP}/kapali`);
+  await first.getByRole("button", { name: "Bilgileri getir" }).click();
+  await expect(first.getByText("Bu mağaza sitemizin sayfayı okumasını reddetti.")).toBeVisible();
 });

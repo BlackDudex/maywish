@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { checkUrl, fetchPage, isPublicAddress, LinkError } from "../src/lib/link/fetch.ts";
-import { parseCurrency, parsePrice, parseProduct } from "../src/lib/link/parse.ts";
+import { parseCurrency, parsePrice, parsePriceText, parseProduct } from "../src/lib/link/parse.ts";
 import { safeNext, username } from "../src/lib/validation.ts";
 
 const PAGE = "https://shop.example.com/p/oled?variant=2";
@@ -61,6 +61,12 @@ test("Open Graph, microdata ve bozuk JSON", () => {
   assert.equal(micro.price, 99.5);
   const none = parseProduct(`<title>Sayfa</title><meta property="og:image" content="javascript:alert(1)">`, PAGE);
   assert.deepEqual(none, { name: "Sayfa", imageUrl: null, price: null, currency: null });
+});
+
+test("seçilen fiyat metni", () => {
+  for (const [text, price, currency] of [["42.999,00 TL", 42999, "TRY"], ["€ 15.900", 15900, "EUR"], ["1.250 ₺", 1250, "TRY"], ["$89.99", 89.99, "USD"], ["Fiyat: 750 USD", 750, "USD"]] as const)
+    assert.deepEqual(parsePriceText(text), { price, currency }, text);
+  for (const text of ["", "42.999", "TL", "CA$ 20", "2024 model"]) assert.equal(parsePriceText(text), null, text);
 });
 
 test("iç ağ adresleri engellenir", async () => {

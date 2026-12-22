@@ -8,7 +8,7 @@ Next.js, TypeScript ve Supabase kullanır.
 
 ## Yayına alma
 
-1. Supabase projende **SQL Editor** ekranını aç, `supabase/migrations` klasöründeki dosyanın tamamını yapıştırıp çalıştır.
+1. Supabase projende **SQL Editor** ekranını aç, `supabase/migrations` klasöründeki dosyaları adlarındaki tarih sırasıyla yapıştırıp çalıştır.
 2. [Vercel](https://vercel.com/new) üzerinde bu depoyu içe aktar. Ortam değişkenlerine `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` ve `SUPABASE_SECRET_KEY` değerlerini yaz. Sonuncusu gizlidir; başka hiçbir yere yazma.
 3. Supabase'de **Authentication > URL Configuration** ekranında Site URL'yi Vercel'in verdiği adres yap, Redirect URLs listesine `https://adresin/**` ekle.
 4. Üye almaya başlamadan önce **Authentication** ayarlarında kendi e-posta sunucunu (SMTP) bağla. Supabase'in hazır servisi [yalnızca proje ekibine ve saatte 2 e-posta](https://supabase.com/docs/guides/auth/auth-smtp) gönderir. En kısa parolayı da 8 karakter yap.
@@ -40,6 +40,6 @@ Tarayıcı testleri için `.env.local` içinde `LINK_PREVIEW_ALLOW_PRIVATE=1` ol
 
 ## Bilinen sınırlar
 
-- Bazı mağazalar otomatik okumayı engeller. Ürün bu durumda fiyatsız eklenir.
+- Bazı mağazalar sitenin sayfalarını okumasını reddeder. Bu ürünler `/items/add` sayfasındaki tarayıcı düğmesiyle eklenir ve "Üyenin tarayıcısından okundu" diye işaretlenir; düğme yoksa fiyatsız eklenir.
 - Amazon sayfaları okunmaz; fiyatını göstermek için Amazon'un kendi API'si gerekir.
 - Farklı para birimleri birbirine çevrilmez, ayrı ayrı toplanır.
