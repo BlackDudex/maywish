@@ -8,6 +8,7 @@ export const tr = {
   home_1_t: "Linki yapıştır", home_1: "Ürün bilgisi mağazanın sayfasından okunur, elle fiyat girmezsin.",
   home_2_t: "Aldığını işaretle", home_2: "Gerçekleşen hayallerin tarihiyle birlikte profilinde kalır.",
   home_3_t: "Neyin görüneceğini seç", home_3: "Profilini veya yalnızca fiyatları gizleyebilirsin.",
+  sample_list: "Örnek liste", sample_got: "{got} / {all} alındı", badge_got: "Alındı",
   signup_title: "Hesap aç", signup_have: "Zaten hesabın var mı?", login_title: "Giriş yap", login_none: "Hesabın yok mu?",
   or: "veya", with_google: "Google ile devam et", with_discord: "Discord ile devam et",
   username: "Kullanıcı adı", username_hint: "3-20 karakter: küçük harf, rakam ve alt çizgi.", email: "E-posta", password: "Parola", password_hint: "En az 8 karakter.",

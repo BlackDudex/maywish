@@ -50,7 +50,7 @@ export function BrowserButton({ username }: { username: string | null }) {
     <div className="stack" style={{ gap: 24 }}>
       {state.step === "error" && <p className="note bad" role="alert">{t(state.error)}</p>}
       <div className="stack"><h1>{t("btn_title")}</h1><p className="muted">{t("btn_text")}</p></div>
-      <div><a ref={button} className="btn main" draggable onClick={(e) => e.preventDefault()}>{t("btn_name")}</a></div>
+      <div className="drag"><a ref={button} className="btn main big" draggable onClick={(e) => e.preventDefault()}>{t("btn_name")}</a></div>
       <ol className="steps"><li>{t("btn_1")}</li><li>{t("btn_2")}</li><li>{t("btn_3")}</li></ol>
       <p className="muted small">{t("btn_note")}</p>
     </div>

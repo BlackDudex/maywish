@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { LogInForm } from "@/components/auth-forms";
+import { AuthFrame } from "@/components/auth-frame";
 import type { Key } from "@/i18n";
 import { getI18n } from "@/i18n/server";
 import { getSession } from "@/lib/auth";
@@ -13,5 +14,5 @@ export default async function Page({ searchParams }: PageProps<"/login">) {
   if (await getSession()) redirect(safeNext(next));
   const { t } = await getI18n();
   const notice = typeof m === "string" && Object.hasOwn(NOTICES, m) ? t(NOTICES[m]) : undefined;
-  return <LogInForm next={safeNext(next)} notice={notice} />;
+  return <AuthFrame><LogInForm next={safeNext(next)} notice={notice} /></AuthFrame>;
 }

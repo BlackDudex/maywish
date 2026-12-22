@@ -10,6 +10,7 @@ export const en: Dict = {
   home_1_t: "Paste the link", home_1: "Product details are read from the shop's page, so you never type a price.",
   home_2_t: "Mark what you got", home_2: "The dreams you reach stay on your profile with their date.",
   home_3_t: "Choose what shows", home_3: "Hide your whole profile, or only the prices.",
+  sample_list: "Sample list", sample_got: "{got} of {all} owned", badge_got: "Got it",
   signup_title: "Create your account", signup_have: "Already have an account?", login_title: "Log in", login_none: "No account yet?",
   or: "or", with_google: "Continue with Google", with_discord: "Continue with Discord",
   username: "Username", username_hint: "3-20 characters: lowercase letters, digits and underscores.", email: "Email", password: "Password", password_hint: "At least 8 characters.",
