@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { Onest, Unbounded } from "next/font/google";
+import { Hanken_Grotesk } from "next/font/google";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Avatar } from "@/components/avatar";
-import { GearIcon, LogOutIcon, TagMark } from "@/components/icons";
+import { GearIcon, LogOutIcon } from "@/components/icons";
 import { LangProvider } from "@/i18n/client";
 import { getI18n } from "@/i18n/server";
 import { getSession } from "@/lib/auth";
@@ -11,8 +11,7 @@ import { siteUrl } from "@/lib/env";
 import { logOut, setLang } from "./auth/actions";
 import "./globals.css";
 
-const onest = Onest({ subsets: ["latin", "latin-ext"], variable: "--font" });
-const unbounded = Unbounded({ subsets: ["latin", "latin-ext"], variable: "--display" });
+const grotesk = Hanken_Grotesk({ subsets: ["latin", "latin-ext"], variable: "--font" });
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getI18n();
@@ -23,11 +22,11 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const [{ lang, t }, session] = await Promise.all([getI18n(), getSession()]);
   return (
-    <html lang={lang} className={`${onest.variable} ${unbounded.variable}`}>
+    <html lang={lang} className={grotesk.variable}>
       <body>
         <header className="top">
           <div>
-            <Link className="brand" href="/"><TagMark />Maywish</Link>
+            <Link className="brand" href="/">Maywish</Link>
             <nav>
               {session ? (
                 <>
@@ -49,7 +48,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         </LangProvider>
         <footer className="foot">
           <div>
-            <span className="brand"><TagMark />Maywish</span>
+            <p><span className="brand">Maywish</span><small>{t("photo_credit")}: <a href="https://amazon-berkeley-objects.s3.amazonaws.com/index.html">Amazon Berkeley Objects</a>, © Amazon.com, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></small></p>
             <form action={setLang} aria-label={t("language")}>
               <button name="lang" value="tr" lang="tr" aria-pressed={lang === "tr"}>Türkçe</button>
               <button name="lang" value="en" lang="en" aria-pressed={lang === "en"}>English</button>

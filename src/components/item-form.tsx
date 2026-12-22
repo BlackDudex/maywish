@@ -41,7 +41,7 @@ export function ItemForm({ preview, onDone, onCancel }: { preview: Preview; onDo
             <label htmlFor={id}>{t("add_name")}</label>
             <input id={id} value={name} onChange={(e) => setName(e.target.value)} maxLength={160} required />
           </div>
-          <p className="price tag">{preview.price !== null && preview.currency ? money(preview.price, preview.currency, lang) : t("no_price")}</p>
+          <p className="price">{preview.price !== null && preview.currency ? money(preview.price, preview.currency, lang) : t("no_price")}</p>
           <label className="check"><input type="checkbox" checked={got} onChange={(e) => setGot(e.target.checked)} />{t("add_got")}</label>
         </div>
       </div>

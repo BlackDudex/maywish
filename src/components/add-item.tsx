@@ -5,7 +5,6 @@ import { previewLink } from "@/app/[username]/actions";
 import type { Key } from "@/i18n";
 import { useI18n } from "@/i18n/client";
 import type { Preview } from "@/lib/link/preview";
-import { LinkIcon } from "./icons";
 import { ItemForm } from "./item-form";
 
 export function AddItem() {
@@ -30,7 +29,7 @@ export function AddItem() {
         <form className="line" onSubmit={look}>
           <div className="field">
             <label htmlFor={id}>{t("add_label")}</label>
-            <div className="with-icon"><LinkIcon /><input id={id} inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={t("add_placeholder")} value={url} onChange={(e) => setUrl(e.target.value)} maxLength={2048} required /></div>
+            <input id={id} inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={t("add_placeholder")} value={url} onChange={(e) => setUrl(e.target.value)} maxLength={2048} required />
           </div>
           <button className="btn main" disabled={pending}>{t(pending ? "add_fetching" : "add_fetch")}</button>
         </form>
