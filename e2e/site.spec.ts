@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { expect, test as base, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 
@@ -17,6 +18,7 @@ const test = base.extend<{ errors: string[] }>({
       contentType: "image/svg+xml",
       body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#eee9e1"/><path d="M150 130l20-60h60l20 60zM196 130h8v90h-8zM165 220h70v10h-70z" fill="#8a6a48"/></svg>',
     }));
+    await page.route("https://shared.akamai.steamstatic.com/**", (r) => r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 215"><rect width="460" height="215" fill="#345"/></svg>' }));
     await use(errors);
     expect(errors).toEqual([]);
   }, { auto: true }],
@@ -187,7 +189,7 @@ test("ayarlar, gizlilik, fotoğraf ve hesap silme", async ({ page, browser }, in
   await expect(page.getByLabel("Hakkında")).toHaveValue("Ev, kitap ve kahve.");
 
   await page.locator("input[type=file]").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: await page.locator("h1").screenshot() });
-  await expect(page.locator("main img.avatar")).toBeVisible();
+  await expect(page.locator("main img.avatar").first()).toBeVisible();
   await page.screenshot({ path: info.outputPath("ayarlar.png"), fullPage: true });
   await noOverflow(page);
 
@@ -195,6 +197,7 @@ test("ayarlar, gizlilik, fotoğraf ve hesap silme", async ({ page, browser }, in
   await privacy.getByLabel("Fiyatlar ve toplam değer görünsün").uncheck();
   await privacy.getByRole("button", { name: "Kaydet" }).click();
   await expect(privacy.getByText("Kaydedildi.")).toBeVisible();
+  await expect(privacy.getByLabel("Fiyatlar ve toplam değer görünsün")).not.toBeChecked();
   await visitor.reload();
   await expect(visitor.getByRole("heading", { name: "Ayşe Yılmaz" })).toBeVisible();
   expect(await visitor.content()).not.toMatch(/1[.,]?249/);
@@ -283,4 +286,131 @@ test("sunucuyu reddeden mağazadan tarayıcı düğmesiyle ekleme", async ({ pag
   await first.getByLabel("Ürün linki").fill(`${SHOP}/kapali`);
   await first.getByRole("button", { name: "Bilgileri getir" }).click();
   await expect(first.getByText("Bu mağaza sitemizin sayfayı okumasını reddetti.")).toBeVisible();
+});
+
+test("listeler: açma, taşıma, gizleme ve silme", async ({ page, browser }, info) => {
+  const user = await member(page);
+  await page.getByRole("button", { name: "Yeni liste" }).click();
+  await page.getByLabel("Liste adı").fill("Oyun odası");
+  await page.getByRole("button", { name: "Kaydet" }).click();
+  await expect(page.getByRole("heading", { name: "Oyun odası" })).toBeVisible();
+  await expect(page.getByText("Bu listede henüz ürün yok.")).toBeVisible();
+  // Açık olan liste seçili gelir.
+  await add(page, `/lamba?k=${user.username}`);
+  await page.getByRole("button", { name: "Listeme ekle" }).click();
+  const lamp = page.locator(".item").filter({ hasText: "Ahşap masa lambası" });
+  await expect(lamp).toBeVisible();
+  await page.getByRole("link", { name: /Bütün ürünler/ }).click();
+  await expect(page.getByRole("heading", { name: "Oyun odası" })).toHaveCount(0);
+  await add(page, "/kulaklik");
+  await page.getByRole("button", { name: "Listeme ekle" }).click();
+  await expect(page.locator(".item")).toHaveCount(2);
+
+  const visitor = await (await browser.newContext({ locale: "tr-TR" })).newPage();
+  await visitor.goto(`/${user.username}`);
+  await expect(visitor.locator(".item")).toHaveCount(2);
+  await expect(visitor.getByRole("button", { name: "Yeni liste" })).toHaveCount(0);
+  await expect(visitor.getByRole("link", { name: "Kendi profilini aç" })).toBeVisible();
+
+  await page.getByRole("link", { name: /Oyun odası/ }).click();
+  await page.getByRole("button", { name: "Listeyi düzenle" }).click();
+  await page.getByLabel("Bu listeyi herkes görebilir").uncheck();
+  await page.getByRole("button", { name: "Kaydet" }).click();
+  await expect(page.getByText("Gizli liste")).toBeAttached();
+  await page.screenshot({ path: info.outputPath("liste.png"), fullPage: true });
+  await noOverflow(page);
+  await visitor.reload();
+  await expect(visitor.locator(".item")).toHaveCount(1);
+  expect(await visitor.content()).not.toMatch(/Oyun odası|Ahşap masa/);
+
+  await lamp.getByLabel("Ürünün listesi").selectOption("Listesiz");
+  await expect(page.getByText("Bu listede henüz ürün yok.")).toBeVisible();
+  await visitor.reload();
+  await expect(visitor.locator(".item")).toHaveCount(2);
+  await page.getByRole("button", { name: "Listeyi düzenle" }).click();
+  await page.getByRole("button", { name: "Listeyi sil" }).click();
+  await page.getByRole("button", { name: "Silmeyi onayla" }).click();
+  await expect(page).toHaveURL(`/${user.username}`);
+  await expect(page.locator(".item")).toHaveCount(2);
+});
+
+test("görünüm ve paylaşım kartı", async ({ page, browser }, info) => {
+  const user = await member(page);
+  await add(page, `/lamba?k=${user.username}`);
+  await page.getByRole("button", { name: "Listeme ekle" }).click();
+  await expect(page.locator(".item")).toHaveCount(1);
+  await page.goto("/settings");
+  const look = page.locator("section").filter({ has: page.getByRole("heading", { name: "Görünüm" }) });
+  for (const name of ["Gece", "Mavi", "Kitap", "Dalga"]) await look.getByText(name, { exact: true }).click();
+  await look.getByRole("button", { name: "Kaydet" }).click();
+  await expect(look.getByText("Kaydedildi.")).toBeVisible();
+  for (const name of ["Gece", "Mavi", "Kitap", "Dalga"]) await expect(look.getByLabel(name, { exact: true })).toBeChecked();
+  await page.screenshot({ path: info.outputPath("gorunum-ayar.png"), fullPage: true });
+  await noOverflow(page);
+
+  const visitor = await (await browser.newContext({ locale: "tr-TR" })).newPage();
+  await visitor.goto(`/${user.username}`);
+  await expect(visitor.locator(".profile")).toHaveAttribute("data-bg", "night");
+  await expect(visitor.getByRole("heading", { level: 1 })).toHaveText(new RegExp(user.username));
+  await visitor.screenshot({ path: info.outputPath("gorunum.png"), fullPage: true });
+  const image = await visitor.locator('meta[property="og:image"]').getAttribute("content");
+  const card = await visitor.request.get(image!);
+  expect(card.headers()["content-type"]).toBe("image/png");
+  await writeFile(info.outputPath("kart.png"), await card.body());
+  await admin.from("profiles").update({ is_public: false }).eq("username", user.username);
+  // Sahibi istese bile gizli profilin kartı üretilmez.
+  expect((await page.request.get(image!)).status()).toBe(404);
+});
+
+test("aynı ürünü ekleyenler ürün sayfasında buluşur", async ({ page, browser }, info) => {
+  const user = await member(page);
+  await add(page, `/lamba?k=${user.username}&utm_source=x`);
+  await page.getByRole("button", { name: "Listeme ekle" }).click();
+  await page.getByRole("link", { name: "Kimlerin listesinde?" }).click();
+  await expect(page.getByText("1 kişi istiyor")).toBeVisible();
+  await expect(page.getByText("Bu ürün listende.")).toBeVisible();
+  const other = await (await browser.newContext({ locale: "tr-TR" })).newPage();
+  const second = await member(other);
+  await other.goto(page.url());
+  await other.getByRole("button", { name: "Listeme ekle" }).click();
+  await expect(other.getByText("2 kişi istiyor")).toBeVisible();
+  await expect(other.getByRole("link", { name: second.username })).toBeVisible();
+  await other.screenshot({ path: info.outputPath("urun.png"), fullPage: true });
+  await noOverflow(other);
+  await admin.from("profiles").update({ is_public: false }).in("username", [user.username, second.username]);
+  const visitor = await (await browser.newContext({ locale: "tr-TR" })).newPage();
+  expect((await visitor.goto(page.url()))!.status()).toBe(404);
+});
+
+test("Steam ve CSV ile toplu ekleme", async ({ page }, info) => {
+  const user = await member(page);
+  await page.getByRole("link", { name: /Toplu ekle/ }).click();
+  const steam = page.getByLabel("Steam profil linkin");
+  await steam.fill("https://steamcommunity.com/id/olmayan_kisi");
+  await page.getByRole("button", { name: "Oyunları getir" }).click();
+  await expect(page.getByText("Steam profili bulunamadı.")).toBeVisible();
+  await steam.fill("76561197960287999");
+  await page.getByRole("button", { name: "Oyunları getir" }).click();
+  await expect(page.getByText("İstek listesi boş veya gizli görünüyor.")).toBeVisible();
+  await steam.fill("https://steamcommunity.com/id/deneme/");
+  await page.getByRole("button", { name: "Oyunları getir" }).click();
+  await expect(page.locator(".games li").first()).toContainText(/ELDEN RING.*25,99/);
+  await page.screenshot({ path: info.outputPath("steam.png"), fullPage: true });
+  await noOverflow(page);
+  await page.getByRole("button", { name: "2 ürünü ekle" }).click();
+  await expect(page.getByText("2 ürün eklendi.")).toBeVisible();
+
+  const csv = `ad;fiyat;link;durum\nBenim lambam;1;${SHOP}/lamba?k=${user.username};aldım\nVazo;1;${SHOP}/fiyatsiz;\nOyun;1;https://store.steampowered.com/app/440;\n;1;${SHOP}/kapali;\n`;
+  await page.locator("input[type=file]").setInputFiles({ name: "liste.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await expect(page.getByText("4 ürün linki bulundu.")).toBeVisible();
+  await page.getByRole("button", { name: "4 ürünü ekle" }).click();
+  await expect(page.getByText("4 / 4 satır tamam")).toBeVisible();
+  await expect(page.getByText("1 ürün zaten listende.")).toBeVisible();
+  await expect(page.getByText("1 link okunamadı ve adı da yok.")).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Profilim" }).last().click();
+  await expect(page.locator(".item")).toHaveCount(4);
+  // Fiyat dosyadan değil mağazadan gelir.
+  await expect(page.locator(".item").filter({ hasText: "Benim lambam" })).toContainText("₺1.249,90");
+  await expect(page.locator(".item").filter({ hasText: "ELDEN RING" })).toContainText("25,99");
+  await page.screenshot({ path: info.outputPath("toplu-profil.png"), fullPage: true });
 });

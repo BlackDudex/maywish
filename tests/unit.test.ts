@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
-import { checkUrl, fetchPage, isPublicAddress, LinkError } from "../src/lib/link/fetch.ts";
-import { parseCurrency, parsePrice, parsePriceText, parseProduct } from "../src/lib/link/parse.ts";
+import { parseMerchants, shopLink } from "../src/lib/affiliate.ts";
+import { readImport } from "../src/lib/csv.ts";
+import { checkUrl, fetchImage, fetchPage, isPublicAddress, LinkError } from "../src/lib/link/fetch.ts";
+import { productKey } from "../src/lib/link/key.ts";
+import { parseCanonical, parseCurrency, parsePrice, parsePriceText, parseProduct } from "../src/lib/link/parse.ts";
 import { safeNext, username } from "../src/lib/validation.ts";
 
 const PAGE = "https://shop.example.com/p/oled?variant=2";
@@ -105,4 +108,52 @@ test("kullanıcı adı ve dönüş adresi", () => {
   for (const bad of ["ab", "a b c", "admin", "çelik", "x".repeat(21)]) assert.equal(username.safeParse(bad).success, false, bad);
   assert.equal(safeNext("/settings?a=1"), "/settings?a=1");
   for (const bad of ["//evil.com", "/\\evil.com", "https://evil.com", "", undefined, "/a\nb"]) assert.equal(safeNext(bad), "/");
+});
+
+test("aynı ürünün linkleri tek anahtarda buluşur", () => {
+  const key = "shop.com/p/1";
+  for (const url of ["https://www.shop.com/p/1", "http://shop.com/p/1/?utm_source=x", "https://m.shop.com/p/1?gclid=2"]) assert.equal(productKey(url), key);
+  assert.equal(productKey("https://shop.com/p/1?color=red&ref=9", "https://www.shop.com/p/1"), key);
+  assert.equal(productKey("https://shop.com/p/1", "https://shop.com/"), key);
+  assert.equal(productKey("https://shop.com/p/1", "https://baska.com/p/9"), key);
+  assert.notEqual(productKey("https://shop.com/p?id=1"), productKey("https://shop.com/p?id=2"));
+  assert.equal(productKey("https://store.steampowered.com/app/440/Team_Fortress_2/?l=turkish"), "store.steampowered.com/app/440");
+  assert.equal(parseCanonical('<link rel="canonical" href="/p/1?a=1&amp;b=2">', "https://shop.com/x"), "https://shop.com/p/1?a=1&b=2");
+  assert.equal(parseCanonical('<link rel="canonical" href="javascript:alert(1)">', "https://shop.com/x"), null);
+});
+
+test("Awin linki yalnızca onaylı mağazada kurulur", () => {
+  const shops = parseMerchants("www.magaza.com:1234, bozuk, baska.com : 5");
+  assert.deepEqual([...shops], [["magaza.com", "1234"], ["baska.com", "5"]]);
+  const made = shopLink("https://www.magaza.com/p?a=1&b=2", "99", shops);
+  assert.equal(made.ad, true);
+  assert.deepEqual(Object.fromEntries(new URL(made.href).searchParams), { awinmid: "1234", awinaffid: "99", ued: "https://www.magaza.com/p?a=1&b=2" });
+  for (const url of ["https://sahtemagaza.com/p", "https://magaza.com.kotu.com/p"]) assert.deepEqual(shopLink(url, "99", shops), { href: url, ad: false });
+  assert.equal(shopLink("https://magaza.com/p", undefined, shops).ad, false);
+});
+
+test("CSV: başlık, ayraç, tırnak ve tekrar", () => {
+  assert.deepEqual(readImport('\uFEFFAd;Fiyat;Link;Durum\r\n"Lamba; ""büyük""";1.299,00;https://a.com/1;Aldım\r\nVazo;5;https://a.com/2;istiyorum\r\nLinksiz;5;;\r\nVazo;5;https://a.com/2;\r\n'), {
+    rows: [{ url: "https://a.com/1", name: 'Lamba; "büyük"', got: true }, { url: "https://a.com/2", name: "Vazo", got: false }], skipped: 2,
+  });
+  assert.deepEqual(readImport("Title,URL\nMasa,https://a.com/3").rows, [{ url: "https://a.com/3", name: "Masa", got: false }]);
+  assert.deepEqual(readImport("https://a.com/4\nhttps://a.com/5\n").rows.map((r) => r.url), ["https://a.com/4", "https://a.com/5"]);
+  assert.deepEqual(readImport("merhaba"), { rows: [], skipped: 0 });
+});
+
+test("kart fotoğrafı yalnızca gerçek JPEG veya PNG ise alınır", async () => {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const server = createServer((req, res) => {
+    res.setHeader("content-type", req.url === "/svg" ? "image/svg+xml" : "image/png");
+    res.end(req.url === "/a.png" ? png : "<svg/>");
+  }).listen(0);
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    assert.match(await fetchImage(`${base}/a.png`, { allowPrivate: true }), /^data:image\/png;base64,/);
+    await assert.rejects(fetchImage(`${base}/svg`, { allowPrivate: true }), LinkError);
+    await assert.rejects(fetchImage(`${base}/sahte`, { allowPrivate: true }), LinkError);
+    await assert.rejects(fetchImage(`${base}/a.png`), LinkError);
+  } finally {
+    server.close();
+  }
 });

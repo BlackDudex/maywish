@@ -21,6 +21,9 @@ export async function supabaseServer() {
   });
 }
 
+/** Giriş yapmamış ziyaretçinin gördüğü kadarını görür; önbelleğe girebilecek çıktılar için. */
+export const supabaseVisitor = () => createClient(supabaseUrl(), supabaseKey(), { auth: { persistSession: false, autoRefreshToken: false } });
+
 /** Veritabanı kurallarını aşar. Yalnızca kullanıcıyı doğruladıktan sonra, sunucu işlemlerinde kullan. */
 export function supabaseAdmin() {
   const key = process.env.SUPABASE_SECRET_KEY;

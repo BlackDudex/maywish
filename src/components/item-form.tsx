@@ -4,7 +4,9 @@ import { useId, useState, useTransition, type FormEvent } from "react";
 import { addItem } from "@/app/[username]/actions";
 import { money, type Key } from "@/i18n";
 import { useI18n } from "@/i18n/client";
+import type { List } from "@/lib/items";
 import type { Preview } from "@/lib/link/preview";
+import { ListSelect } from "./list-select";
 import { ProductImage } from "./product-image";
 
 function noteFor(p: Preview): Key | null {
@@ -16,18 +18,21 @@ function noteFor(p: Preview): Key | null {
 }
 
 /** Okunan bilgiyi gösterir; üye adı düzeltip ürünü ekler. Fiyat değiştirilemez. */
-export function ItemForm({ preview, onDone, onCancel }: { preview: Preview; onDone: () => void; onCancel: () => void }) {
+export function ItemForm({ preview, lists, listId = null, onDone, onCancel }: { preview: Preview; lists: List[]; listId?: string | null; onDone: () => void; onCancel: () => void }) {
   const { t, lang } = useI18n();
   const id = useId();
   const [name, setName] = useState(preview.name ?? "");
   const [got, setGot] = useState(false);
+  // Üye seçim yapana kadar o anda açık olan liste geçerlidir.
+  const [picked, setPicked] = useState<string | null>();
+  const list = picked === undefined ? listId : picked;
   const [error, setError] = useState<Key | null>(null);
   const [pending, start] = useTransition();
   const note = noteFor(preview);
   const save = (e: FormEvent) => {
     e.preventDefault();
     start(async () => {
-      const result = await addItem({ previewId: preview.id, name, got }).catch(() => ({ error: "err_generic" as Key }));
+      const result = await addItem({ previewId: preview.id, name, got, listId: list }).catch(() => ({ error: "err_generic" as Key }));
       if (result.error) setError(result.error);
       else onDone();
     });
@@ -43,6 +48,7 @@ export function ItemForm({ preview, onDone, onCancel }: { preview: Preview; onDo
           </div>
           <p className="price">{preview.price !== null && preview.currency ? money(preview.price, preview.currency, lang) : t("no_price")}</p>
           <label className="check"><input type="checkbox" checked={got} onChange={(e) => setGot(e.target.checked)} />{t("add_got")}</label>
+          <ListSelect lists={lists} value={list} onChange={setPicked} label={t("list_label")} />
         </div>
       </div>
       {note && (

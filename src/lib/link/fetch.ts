@@ -67,7 +67,7 @@ export function checkUrl(raw: string, allowPrivate = false): URL {
   return url;
 }
 
-function open(url: URL, allowPrivate: boolean, signal: AbortSignal): Promise<IncomingMessage> {
+function open(url: URL, allowPrivate: boolean, signal: AbortSignal, accept: string): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const send = url.protocol === "https:" ? httpsRequest : httpRequest;
     const req = send(url, {
@@ -76,7 +76,7 @@ function open(url: URL, allowPrivate: boolean, signal: AbortSignal): Promise<Inc
       lookup: allowPrivate ? undefined : guardedLookup,
       headers: {
         "user-agent": USER_AGENT,
-        accept: "text/html,application/xhtml+xml",
+        accept,
         "accept-language": "en;q=0.8,tr;q=0.7",
         "accept-encoding": "gzip, br",
       },
@@ -87,7 +87,7 @@ function open(url: URL, allowPrivate: boolean, signal: AbortSignal): Promise<Inc
   });
 }
 
-async function readBody(res: IncomingMessage): Promise<string> {
+async function readBytes(res: IncomingMessage): Promise<Buffer> {
   const encoding = String(res.headers["content-encoding"] ?? "").toLowerCase();
   const unzip = encoding === "gzip" ? createGunzip() : encoding === "br" ? createBrotliDecompress() : encoding === "deflate" ? createInflate() : null;
   if (unzip) res.on("error", (e) => unzip.destroy(e));
@@ -100,7 +100,11 @@ async function readBody(res: IncomingMessage): Promise<string> {
     if (size >= MAX_BYTES) break;
   }
   res.destroy();
-  const body = Buffer.concat(chunks);
+  return Buffer.concat(chunks);
+}
+
+async function readText(res: IncomingMessage): Promise<string> {
+  const body = await readBytes(res);
   const charset =
     /charset=["']?([\w-]+)/i.exec(String(res.headers["content-type"] ?? ""))?.[1] ??
     /<meta[^>]+charset=["']?([\w-]+)/i.exec(body.subarray(0, 4096).toString("latin1"))?.[1] ??
@@ -112,22 +116,45 @@ async function readBody(res: IncomingMessage): Promise<string> {
   }
 }
 
-export async function fetchPage(raw: string, { allowPrivate = false } = {}): Promise<{ url: string; html: string }> {
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
+type Kind = { accept: string; type: RegExp };
+const HTML: Kind = { accept: "text/html,application/xhtml+xml", type: /html/i };
+const DATA: Kind = { accept: "application/json,text/xml", type: /json|xml/i };
+const IMAGE: Kind = { accept: "image/jpeg,image/png", type: /^image\/(jpeg|png)/i };
+
+async function follow(raw: string, kind: Kind, allowPrivate: boolean, timeout: number): Promise<{ url: string; res: IncomingMessage }> {
+  const signal = AbortSignal.timeout(timeout);
   let url = checkUrl(raw, allowPrivate);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const res = await open(url, allowPrivate, signal);
+    const res = await open(url, allowPrivate, signal, kind.accept);
     const status = res.statusCode ?? 0;
     if (status >= 300 && status < 400 && res.headers.location) {
       res.destroy();
       url = checkUrl(new URL(res.headers.location, url).href, allowPrivate);
       continue;
     }
-    if (status !== 200 || !/html/i.test(String(res.headers["content-type"] ?? ""))) {
+    if (status !== 200 || !kind.type.test(String(res.headers["content-type"] ?? ""))) {
       res.destroy();
       throw new LinkError(`status ${status}`, status);
     }
-    return { url: url.href, html: await readBody(res) };
+    return { url: url.href, res };
   }
   throw new LinkError("too many redirects");
+}
+
+type Options = { allowPrivate?: boolean };
+export async function fetchPage(raw: string, { allowPrivate = false }: Options = {}): Promise<{ url: string; html: string }> {
+  const { url, res } = await follow(raw, HTML, allowPrivate, TIMEOUT_MS);
+  return { url, html: await readText(res) };
+}
+/** JSON veya XML döndüren açık servisler için. */
+export async function fetchData(raw: string, { allowPrivate = false }: Options = {}): Promise<string> {
+  return readText((await follow(raw, DATA, allowPrivate, TIMEOUT_MS)).res);
+}
+/** Paylaşım kartına konacak fotoğraf; yalnızca JPEG ve PNG. */
+export async function fetchImage(raw: string, { allowPrivate = false }: Options = {}): Promise<string> {
+  const { res } = await follow(raw, IMAGE, allowPrivate, 2500);
+  const body = await readBytes(res);
+  const type = body[0] === 0xff && body[1] === 0xd8 ? "jpeg" : body.subarray(1, 4).toString("latin1") === "PNG" ? "png" : null;
+  if (!type || body.length >= MAX_BYTES) throw new LinkError("not an image");
+  return `data:image/${type};base64,${body.toString("base64")}`;
 }

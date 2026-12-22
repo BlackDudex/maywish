@@ -5,7 +5,7 @@ import { useI18n } from "@/i18n/client";
 import type { Member } from "@/lib/auth";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { Avatar } from "./avatar";
-import { Field, Message, Submit } from "./form";
+import { Field, Message, Submit, useKeptForm } from "./form";
 
 type P = { profile: Member["profile"] };
 
@@ -25,11 +25,11 @@ export function ProfileForm({ profile }: P) {
 
 export function PrivacyForm({ profile }: P) {
   const { t } = useI18n();
-  const [state, action] = useActionState(savePrivacy, {});
+  const { state, pending, onSubmit } = useKeptForm(savePrivacy);
   const [open, setOpen] = useState(profile.is_public);
   const [prices, setPrices] = useState(profile.show_prices);
   return (
-    <form action={action}>
+    <form onSubmit={onSubmit}>
       <label className="check wide">
         <input type="checkbox" name="is_public" checked={open} onChange={(e) => setOpen(e.target.checked)} />
         <span>{t("is_public")}<span className="muted small">{t("is_public_hint")}</span></span>
@@ -39,7 +39,7 @@ export function PrivacyForm({ profile }: P) {
         <span>{t("show_prices")}<span className="muted small">{t("show_prices_hint")}</span></span>
       </label>
       <Message state={state} />
-      <Submit>{t("save")}</Submit>
+      <button className="btn main" disabled={pending}>{t("save")}</button>
     </form>
   );
 }

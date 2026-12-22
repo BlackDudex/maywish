@@ -19,6 +19,7 @@ export const password = z.string().min(8, "err_password_short").max(72, "err_pas
 export const displayName = z.string().trim().min(1, "err_name_required").max(40, "err_name_long");
 export const bio = z.string().trim().max(160, "err_bio_long");
 export const itemName = z.string().trim().min(1, "err_item_name").max(160, "err_item_name");
+export const listName = z.string().trim().min(1, "err_list_name").max(40, "err_list_name");
 
 /** Girişten sonra yalnızca kendi sitemizdeki bir adrese dönülür. */
 export function safeNext(value: unknown): string {
