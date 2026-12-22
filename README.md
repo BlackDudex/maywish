@@ -8,11 +8,11 @@ Next.js, TypeScript ve Supabase kullanır.
 
 ## Yayına alma
 
-1. [supabase.com](https://supabase.com) üzerinde bir proje aç. **SQL Editor** ekranında `supabase/migrations` klasöründeki dosyanın içeriğini çalıştır.
-2. **Authentication > URL Configuration** ekranında Site URL'yi sitenin adresi yap, Redirect URLs listesine `https://adresin.com/**` ekle.
-3. **Authentication** ayarlarında en kısa parolayı 8 karakter yap ve kendi e-posta sunucunu (SMTP) bağla. Supabase'in hazır e-posta servisi yalnızca proje ekibine gönderir, gerçek üyelere doğrulama e-postası ulaşmaz.
-4. [Vercel](https://vercel.com) üzerinde bu depoyu içe aktar ve `.env.example` içindeki değişkenleri ekle. `SUPABASE_SECRET_KEY` gizlidir, hiçbir dosyaya yazma.
-5. Google veya Discord ile giriş istersen önce **Authentication > Sign In / Providers** ekranında aç, sonra `NEXT_PUBLIC_OAUTH_PROVIDERS` değerini `google,discord` yap. Boşken düğmeler görünmez.
+1. Supabase projende **SQL Editor** ekranını aç, `supabase/migrations` klasöründeki dosyanın tamamını yapıştırıp çalıştır.
+2. [Vercel](https://vercel.com/new) üzerinde bu depoyu içe aktar. Ortam değişkenlerine `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` ve `SUPABASE_SECRET_KEY` değerlerini yaz. Sonuncusu gizlidir; başka hiçbir yere yazma.
+3. Supabase'de **Authentication > URL Configuration** ekranında Site URL'yi Vercel'in verdiği adres yap, Redirect URLs listesine `https://adresin/**` ekle.
+4. Üye almaya başlamadan önce **Authentication** ayarlarında kendi e-posta sunucunu (SMTP) bağla. Supabase'in hazır servisi [yalnızca proje ekibine ve saatte 2 e-posta](https://supabase.com/docs/guides/auth/auth-smtp) gönderir. En kısa parolayı da 8 karakter yap.
+5. Google veya Discord ile giriş istersen önce Supabase'de aç, sonra `NEXT_PUBLIC_OAUTH_PROVIDERS` değerini `google,discord` yap. Boşken düğmeler görünmez.
 
 ## Bilgisayarda çalıştırma
 
